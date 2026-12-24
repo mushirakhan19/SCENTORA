@@ -142,7 +142,7 @@ export function AdminView({
 
   const handleSeed = async () => {
     const count = await onSeedCatalog();
-    setSeedNote(`Synced ${count} default catalog products to Firestore.`);
+    setSeedNote(`Synced ${count} default catalog products to Supabase.`);
   };
 
   const handleCreateProduct = async (e: React.FormEvent) => {

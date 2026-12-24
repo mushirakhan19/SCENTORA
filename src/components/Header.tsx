@@ -1,5 +1,5 @@
 import { Heart, ShoppingBag, User as UserIcon } from 'lucide-react';
-import { User } from 'firebase/auth';
+import type { AuthUser } from '../context/AuthContext';
 
 export type AppView = 'home' | 'shop' | 'quiz' | 'ai' | 'replenish' | 'profile' | 'rewards' | 'admin';
 
@@ -10,7 +10,7 @@ interface HeaderProps {
   bagCount: number;
   wishlistCount: number;
   onOpenBag: () => void;
-  user: User | null;
+  user: AuthUser | null;
   isAdmin: boolean;
 }
 
