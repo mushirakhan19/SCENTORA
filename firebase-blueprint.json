@@ -1,0 +1,222 @@
+{
+  "entities": {
+    "Product": {
+      "title": "Product",
+      "description": "Catalog fragrance item managed by admins.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "collectionId": { "type": "string", "enum": ["bloom", "noir", "aura"] },
+        "formatLabel": { "type": "string", "maxLength": 80 },
+        "sizeMl": { "type": "string", "maxLength": 40 },
+        "price": { "type": "number" },
+        "priceRange": { "type": "string", "maxLength": 40 },
+        "stock": { "type": "number" },
+        "intensity": { "type": "string", "enum": ["soft", "moderate", "bold"] },
+        "families": { "type": "array" },
+        "occasions": { "type": "array" },
+        "moodLine": { "type": "string", "maxLength": 160 },
+        "description": { "type": "string", "maxLength": 600 },
+        "image": { "type": "string", "maxLength": 300 },
+        "isActive": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "collectionId", "formatLabel", "price", "stock", "intensity", "isActive"]
+    },
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Customer account preferences, fragrance profile, and rewards balance.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "displayName": { "type": "string", "maxLength": 100 },
+        "pointsBalance": { "type": "number" },
+        "quizCompleted": { "type": "boolean" },
+        "orderEmailsEnabled": { "type": "boolean" },
+        "restockAlertsEnabled": { "type": "boolean" },
+        "preferredFamilies": { "type": "array" },
+        "preferredIntensity": { "type": "string", "enum": ["soft", "moderate", "bold"] },
+        "preferredOccasion": { "type": "string", "enum": ["daily", "evening", "casual", "gifting"] },
+        "preferredClimate": { "type": "string", "enum": ["morning", "warm", "cool"] },
+        "preferredFormat": { "type": "string", "maxLength": 60 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "pointsBalance", "quizCompleted", "orderEmailsEnabled", "restockAlertsEnabled", "createdAt", "updatedAt"]
+    },
+    "Address": {
+      "title": "Address",
+      "description": "Private customer delivery address.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128 },
+        "label": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "fullName": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "phone": { "type": "string", "minLength": 8, "maxLength": 20 },
+        "line1": { "type": "string", "minLength": 3, "maxLength": 180 },
+        "city": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "state": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "pincode": { "type": "string", "pattern": "^[0-9]{6}$" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "label", "fullName", "phone", "line1", "city", "state", "pincode", "createdAt"]
+    },
+    "WishlistItem": {
+      "title": "WishlistItem",
+      "description": "Saved favorite fragrance for a customer.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128 },
+        "productId": { "type": "string", "maxLength": 128 },
+        "productName": { "type": "string", "maxLength": 100 },
+        "collectionId": { "type": "string", "enum": ["bloom", "noir", "aura"] },
+        "price": { "type": "number" },
+        "image": { "type": "string", "maxLength": 300 },
+        "addedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "productId", "productName", "collectionId", "price", "addedAt"]
+    },
+    "WardrobeEntry": {
+      "title": "WardrobeEntry",
+      "description": "Owned, sampled, or favorite fragrance tracked in the customer wardrobe.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128 },
+        "productId": { "type": "string", "maxLength": 128 },
+        "productName": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "collectionId": { "type": "string", "enum": ["bloom", "noir", "aura"] },
+        "status": { "type": "string", "enum": ["owned", "sampling", "favourite", "finished"] },
+        "fillLevel": { "type": "string", "enum": ["full", "half", "low", "empty"] },
+        "note": { "type": "string", "maxLength": 240 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "productName", "collectionId", "status", "fillLevel", "updatedAt"]
+    },
+    "RestockReminder": {
+      "title": "RestockReminder",
+      "description": "Optional replenishment reminder for a previously purchased or owned bottle.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128 },
+        "productId": { "type": "string", "maxLength": 128 },
+        "productName": { "type": "string", "maxLength": 100 },
+        "intervalDays": { "type": "number" },
+        "enabled": { "type": "boolean" },
+        "nextReminderDate": { "type": "string", "maxLength": 32 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "productId", "productName", "intervalDays", "enabled", "nextReminderDate", "updatedAt"]
+    },
+    "RewardEvent": {
+      "title": "RewardEvent",
+      "description": "Points earning or redemption record.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128 },
+        "title": { "type": "string", "maxLength": 120 },
+        "delta": { "type": "number" },
+        "type": { "type": "string", "enum": ["earn", "redeem"] },
+        "code": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "title", "delta", "type", "createdAt"]
+    },
+    "Review": {
+      "title": "Review",
+      "description": "Verified purchaser rating and fragrance experience note.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128 },
+        "authorName": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "productId": { "type": "string", "maxLength": 128 },
+        "rating": { "type": "number" },
+        "longevity": { "type": "string", "enum": ["light", "moderate", "long"] },
+        "comment": { "type": "string", "minLength": 6, "maxLength": 500 },
+        "verifiedPurchase": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "authorName", "productId", "rating", "longevity", "comment", "verifiedPurchase", "createdAt"]
+    },
+    "Order": {
+      "title": "Order",
+      "description": "Customer order record isolated strictly to owner and admins.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128 },
+        "orderReference": { "type": "string", "maxLength": 40 },
+        "customerName": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "customerEmail": { "type": "string", "maxLength": 160 },
+        "customerPhone": { "type": "string", "minLength": 8, "maxLength": 20 },
+        "shippingAddress": { "type": "string", "minLength": 6, "maxLength": 300 },
+        "city": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "pincode": { "type": "string", "pattern": "^[0-9]{6}$" },
+        "items": { "type": "array" },
+        "subtotal": { "type": "number" },
+        "discount": { "type": "number" },
+        "total": { "type": "number" },
+        "rewardCode": { "type": "string", "maxLength": 40 },
+        "status": { "type": "string", "enum": ["pending", "confirmed", "packed", "shipped", "delivered", "cancelled"] },
+        "emailNotificationQueued": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "orderReference", "customerName", "customerEmail", "customerPhone", "shippingAddress", "city", "pincode", "items", "subtotal", "discount", "total", "status", "createdAt", "updatedAt"]
+    },
+    "QuizEvent": {
+      "title": "QuizEvent",
+      "description": "Aggregate scent finder completion event for admin analytics.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128 },
+        "topCollection": { "type": "string", "enum": ["bloom", "noir", "aura"] },
+        "families": { "type": "array" },
+        "intensity": { "type": "string", "enum": ["soft", "moderate", "bold"] },
+        "occasion": { "type": "string", "enum": ["daily", "evening", "casual", "gifting"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "topCollection", "families", "intensity", "occasion", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/products/{productId}": {
+      "schema": { "$ref": "#/entities/Product" },
+      "description": "Public fragrance catalog managed exclusively by admins."
+    },
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Customer profile preferences and rewards summary."
+    },
+    "/users/{userId}/addresses/{addressId}": {
+      "schema": { "$ref": "#/entities/Address" },
+      "description": "Private delivery addresses isolated per customer."
+    },
+    "/users/{userId}/wishlist/{productId}": {
+      "schema": { "$ref": "#/entities/WishlistItem" },
+      "description": "Customer saved favorite perfumes."
+    },
+    "/users/{userId}/wardrobe/{entryId}": {
+      "schema": { "$ref": "#/entities/WardrobeEntry" },
+      "description": "Customer fragrance wardrobe entries."
+    },
+    "/users/{userId}/reminders/{reminderId}": {
+      "schema": { "$ref": "#/entities/RestockReminder" },
+      "description": "Optional bottle replenishment reminders."
+    },
+    "/users/{userId}/rewardEvents/{eventId}": {
+      "schema": { "$ref": "#/entities/RewardEvent" },
+      "description": "Customer rewards points earn/redeem ledger."
+    },
+    "/reviews/{reviewId}": {
+      "schema": { "$ref": "#/entities/Review" },
+      "description": "Product ratings and reviews."
+    },
+    "/orders/{orderId}": {
+      "schema": { "$ref": "#/entities/Order" },
+      "description": "Customer orders isolated strictly to order owner and admins."
+    },
+    "/quizEvents/{eventId}": {
+      "schema": { "$ref": "#/entities/QuizEvent" },
+      "description": "Quiz completion events readable only by admins for analytics."
+    }
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "name": "AURA Fragrance Direction",
+  "description": "Pre-launch fragrance direction, proposed collection identities, ₹ product format pricing, temporary concept imagery, and illustrative order economics for AURA.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
