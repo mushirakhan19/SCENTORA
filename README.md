@@ -26,10 +26,6 @@ Server-side endpoints (`/api/ai/*`) grounded strictly in the verified product ca
 - **Occasion-Based Fragrance Planner**
 - **Budget-Aware AI Gift Finder**
 
-### Locked Admin Dashboard (`/admin`)
-- Completely separated and hidden from the public storefront (`Header`, `Footer`, and `My Account`).
-- Protected by server-side `scrypt` password hashing, HMAC-signed Bearer tokens, rate limiting, and in-memory session storage.
-- Includes overview KPIs, searchable orders with CSV export, inline-editable catalog & stock, customer directory, ₹ pricing/COGS formulas, AI quality notes, and launch checklist.
 
 ---
 
