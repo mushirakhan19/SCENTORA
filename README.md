@@ -85,7 +85,6 @@ Copy `.env.example` to `.env` locally (or configure in your hosting dashboard). 
 | :--- | :---: | :--- |
 | `NODE_ENV` | Prod | Set to `production` when deploying built app |
 | `ADMIN_PASSWORD` | Recommended | Server-side password to unlock `/admin` (min 10 chars, upper, lower, number) |
-| `ADMIN_SESSION_SECRET` | Recommended | Random 20+ character secret for signing admin tokens across restarts |
 | `GEMINI_API_KEY` | Optional | Enables server-side AI Studio chat & recommendations |
 | `VITE_SUPABASE_URL` | Optional | Supabase project URL for cloud auth & database persistence |
 | `VITE_SUPABASE_ANON_KEY` | Optional | Supabase public anon key (protected by RLS) |
