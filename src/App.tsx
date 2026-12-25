@@ -880,6 +880,8 @@ function ScentoraApp() {
             initialTab={profileInitialTab}
             userSignedIn={Boolean(user)}
             userEmail={user?.email}
+            userName={user?.displayName}
+            userPhoto={user?.photoURL}
             profile={profile}
             scentDraft={scentDraft}
             products={products}
@@ -1076,12 +1078,25 @@ function ScentoraApp() {
         onClose={() => setBagOpen(false)}
         onUpdateQty={(key, delta) => setBag((prev) => updateBagQuantity(prev, key, delta))}
         onRemove={(key) => setBag((prev) => removeItemFromBag(prev, key))}
+        onClearBag={() => setBag([])}
+        onAddGiftBox={() => {
+          const gift = products.find((p) => p.id === 'luxury-gift-duo');
+          if (gift) handleQuickAdd(gift);
+        }}
+        onSaveAddress={
+          user
+            ? async (addr) => {
+                const saved = await addAddress(user.uid, addr);
+                setAddresses((prev) => [...prev, saved]);
+              }
+            : undefined
+        }
         onSignIn={() => void signInWithGoogle()}
         onPlaceOrder={handlePlaceOrder}
       />
 
       {toast && (
-        <div className="fixed bottom-20 left-1/2 -translate-x-1/2 md:bottom-auto md:left-auto md:translate-x-0 md:top-20 md:right-6 z-50 rounded-xl bg-forest px-4 py-2 text-[13px] font-medium text-white shadow-sm">
+        <div className="fixed top-16 left-1/2 -translate-x-1/2 md:left-auto md:translate-x-0 md:top-20 md:right-6 z-50 rounded-full bg-forest px-4 py-2 text-[12px] font-medium text-white shadow-sm whitespace-nowrap">
           {toast}
         </div>
       )}

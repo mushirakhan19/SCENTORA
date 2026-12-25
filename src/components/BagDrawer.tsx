@@ -1,10 +1,24 @@
 import { useState } from 'react';
-import { X, Minus, Plus, Trash2, CheckCircle2, Tag } from 'lucide-react';
+import {
+  ArrowLeft,
+  ArrowRight,
+  Check,
+  Gift,
+  Mail,
+  MapPin,
+  Minus,
+  Phone,
+  Plus,
+  Tag,
+  Trash2,
+  User,
+} from 'lucide-react';
 import { BagItem, computeBagTotals } from '../utils/bag';
 import { formatINR } from '../utils/economics';
 import { validateCheckoutDetails } from '../utils/recommendations';
 import { RewardCoupon, resolveCouponDiscount } from '../utils/rewards';
 import { AddressRecord, OrderRecord } from '../services/firestoreService';
+import { GIFT_FEATURE_IMAGE } from '../data/catalog';
 import { ResilientImage } from './ResilientImage';
 
 interface BagDrawerProps {
@@ -18,6 +32,9 @@ interface BagDrawerProps {
   onClose: () => void;
   onUpdateQty: (key: string, delta: number) => void;
   onRemove: (key: string) => void;
+  onClearBag?: () => void;
+  onAddGiftBox?: () => void;
+  onSaveAddress?: (addr: Omit<AddressRecord, 'id' | 'userId'>) => Promise<void>;
   onSignIn: () => void;
   onPlaceOrder: (input: {
     customerName: string;
@@ -34,6 +51,23 @@ interface BagDrawerProps {
 
 type CheckoutStep = 'bag' | 'details' | 'review' | 'done';
 
+const INDIAN_STATES = [
+  'Delhi',
+  'Maharashtra',
+  'Karnataka',
+  'Tamil Nadu',
+  'Telangana',
+  'Gujarat',
+  'Uttar Pradesh',
+  'West Bengal',
+  'Rajasthan',
+  'Haryana',
+  'Punjab',
+  'Kerala',
+  'Madhya Pradesh',
+  'Other',
+];
+
 export function BagDrawer({
   open,
   items,
@@ -45,6 +79,9 @@ export function BagDrawer({
   onClose,
   onUpdateQty,
   onRemove,
+  onClearBag,
+  onAddGiftBox,
+  onSaveAddress,
   onSignIn,
   onPlaceOrder,
 }: BagDrawerProps) {
@@ -54,7 +91,9 @@ export function BagDrawer({
   const [customerPhone, setCustomerPhone] = useState('');
   const [shippingAddress, setShippingAddress] = useState('');
   const [city, setCity] = useState('');
+  const [stateName, setStateName] = useState('Delhi');
   const [pincode, setPincode] = useState('');
+  const [saveAddressNextTime, setSaveAddressNextTime] = useState(true);
   const [errors, setErrors] = useState<Record<string, string>>({});
 
   const [couponInput, setCouponInput] = useState('');
@@ -80,6 +119,7 @@ export function BagDrawer({
     setCustomerPhone(addr.phone);
     setShippingAddress(addr.line1);
     setCity(addr.city);
+    setStateName(addr.state || 'Delhi');
     setPincode(addr.pincode);
     setErrors({});
   };
@@ -99,7 +139,7 @@ export function BagDrawer({
     setCouponNote(`Applied: ${res.label} (-${formatINR(res.discount)})`);
   };
 
-  const handleContinueToReview = (e: React.FormEvent) => {
+  const handleContinueOrSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const resolvedName = customerName || userName || '';
     const resolvedEmail = customerEmail || userEmail || '';
@@ -108,13 +148,14 @@ export function BagDrawer({
       customerEmail: resolvedEmail,
       customerPhone,
       shippingAddress,
-      city,
+      city: city || stateName,
       pincode,
     });
     setErrors(fieldErrors);
     if (Object.keys(fieldErrors).length === 0) {
       setCustomerName(resolvedName);
       setCustomerEmail(resolvedEmail);
+      if (!city) setCity(stateName);
       setStep('review');
     }
   };
@@ -127,12 +168,27 @@ export function BagDrawer({
     setSubmitting(true);
     setSubmitError(null);
     try {
+      if (saveAddressNextTime && onSaveAddress) {
+        try {
+          await onSaveAddress({
+            label: 'Home',
+            fullName: customerName.trim(),
+            phone: customerPhone.trim(),
+            line1: shippingAddress.trim(),
+            city: (city || stateName).trim(),
+            state: stateName,
+            pincode: pincode.trim(),
+          });
+        } catch {
+          // Non-blocking address save
+        }
+      }
       const order = await onPlaceOrder({
         customerName: customerName.trim(),
         customerEmail: customerEmail.trim(),
         customerPhone: customerPhone.trim(),
         shippingAddress: shippingAddress.trim(),
-        city: city.trim(),
+        city: (city || stateName).trim(),
         pincode: pincode.trim(),
         subtotal,
         discount,
@@ -153,46 +209,84 @@ export function BagDrawer({
       setConfirmedOrder(null);
       setAppliedCoupon(null);
       setCouponInput('');
+      setCouponNote(null);
     }
     onClose();
   };
 
+  const handleHeaderBack = () => {
+    if (step === 'details') {
+      setStep('bag');
+    } else if (step === 'review') {
+      setStep('details');
+    } else {
+      handleClose();
+    }
+  };
+
   return (
     <div
-      className="fixed inset-0 z-50 flex justify-end bg-charcoal/45 backdrop-blur-[2px]"
+      className="fixed inset-0 z-50 flex justify-end bg-charcoal/50 backdrop-blur-[2px]"
       role="dialog"
       aria-modal="true"
       aria-label="Shopping bag and checkout"
     >
       <div className="flex h-full w-full max-w-md flex-col bg-ivory border-l border-line">
-        <div className="flex items-center justify-between border-b border-line px-5 py-4">
-          <div>
-            <h2 className="font-serif text-2xl font-medium text-forest">
-              {step === 'bag' && `Your bag (${itemCount})`}
-              {step === 'details' && 'Delivery details'}
-              {step === 'review' && 'Review order'}
-              {step === 'done' && 'Order confirmed'}
+        {/* Top App Bar matching Screens 4, 5, 6 */}
+        {step !== 'done' ? (
+          <div className="flex items-center justify-between border-b border-line/80 bg-ivory px-4 py-3.5">
+            <button
+              type="button"
+              onClick={handleHeaderBack}
+              aria-label="Back"
+              className="flex h-10 w-10 items-center justify-center rounded-full text-forest hover:bg-mist"
+            >
+              <ArrowLeft className="h-5 w-5" />
+            </button>
+            <h2 className="font-serif text-[24px] font-medium text-forest">
+              {step === 'bag' && `Your Bag`}
+              {step === 'details' && 'Checkout'}
+              {step === 'review' && 'Review Order'}
             </h2>
+            {step === 'bag' && items.length > 0 && onClearBag ? (
+              <button
+                type="button"
+                onClick={onClearBag}
+                aria-label="Clear bag"
+                className="flex h-10 w-10 items-center justify-center rounded-full text-forest hover:bg-mist"
+              >
+                <Trash2 className="h-4.5 w-4.5" />
+              </button>
+            ) : (
+              <span className="h-10 w-10" aria-hidden="true" />
+            )}
           </div>
-          <button
-            type="button"
-            onClick={handleClose}
-            aria-label="Close bag"
-            className="flex h-8 w-8 items-center justify-center rounded-full border border-line bg-surface text-forest"
-          >
-            <X className="h-4 w-4" />
-          </button>
-        </div>
+        ) : (
+          <div className="flex items-center justify-center border-b border-line/50 bg-ivory px-4 py-4">
+            <span className="font-serif text-[22px] font-medium tracking-[0.16em] text-forest">
+              SCENTORA
+            </span>
+          </div>
+        )}
 
+        {/* Drawer Body */}
         <div className="flex-1 overflow-y-auto px-5 py-4 space-y-4">
+          {/* SCREEN 4: Your Bag */}
           {step === 'bag' && (
             <>
               {items.length === 0 ? (
-                <div className="py-16 text-center space-y-2">
-                  <p className="font-serif text-2xl text-forest">Your bag is empty</p>
-                  <p className="text-[13px] text-muted">
-                    Add a Discovery Kit, 30 ml Signature, or 50 ml Premium bottle to begin.
+                <div className="py-16 text-center space-y-3">
+                  <p className="font-serif text-3xl text-forest">Your bag is empty</p>
+                  <p className="text-[13px] text-muted max-w-xs mx-auto">
+                    Add a ₹499 Discovery Set, 10 ml Travel Spray, or 50 ml AURA EDP to begin.
                   </p>
+                  <button
+                    type="button"
+                    onClick={handleClose}
+                    className="mt-2 rounded-full bg-forest px-6 py-3 text-[13px] font-medium text-white"
+                  >
+                    Explore fragrances
+                  </button>
                 </div>
               ) : (
                 <>
@@ -200,65 +294,65 @@ export function BagDrawer({
                     {items.map((item) => (
                       <div
                         key={item.key}
-                        className="flex gap-3 rounded-xl border border-line bg-surface p-3"
+                        className="flex gap-3.5 rounded-2xl border border-line/80 bg-surface p-3 soft-card"
                       >
                         <ResilientImage
                           src={item.image}
                           alt={item.formatName}
-                          className="h-20 w-16 shrink-0 rounded-lg object-cover bg-mist"
+                          className="h-24 w-20 shrink-0 rounded-xl object-cover bg-mist"
                         />
-                        <div className="flex-1 min-w-0">
+                        <div className="flex-1 min-w-0 flex flex-col justify-between py-0.5">
                           <div className="flex items-start justify-between gap-2">
                             <div className="min-w-0">
-                              <p className="truncate text-[14px] font-medium text-charcoal">
+                              <p className="truncate text-[14px] font-semibold text-charcoal">
                                 {item.formatName}
                               </p>
-                              <p className="text-[11px] uppercase tracking-[0.1em] text-sage-deep">
-                                {item.collectionName} · {item.sizeLabel}
-                              </p>
+                              <p className="text-[12px] text-muted">{item.sizeLabel}</p>
                             </div>
                             <button
                               type="button"
                               aria-label={`Remove ${item.formatName}`}
                               onClick={() => onRemove(item.key)}
-                              className="text-subtle hover:text-forest"
+                              className="p-1 text-subtle hover:text-forest"
                             >
                               <Trash2 className="h-3.5 w-3.5" />
                             </button>
                           </div>
-                          <div className="mt-2.5 flex items-center justify-between">
-                            <div className="inline-flex items-center rounded-lg border border-line bg-ivory">
+
+                          <div className="flex items-center justify-between gap-2 mt-2">
+                            <span className="text-[15px] font-semibold text-forest tabular-nums">
+                              {formatINR(item.unitPrice * item.quantity)}
+                            </span>
+
+                            <div className="inline-flex items-center rounded-full border border-line bg-ivory px-1">
                               <button
                                 type="button"
                                 aria-label="Decrease quantity"
                                 onClick={() => onUpdateQty(item.key, -1)}
-                                className="px-2 py-1 text-forest"
+                                className="flex h-7 w-7 items-center justify-center rounded-full text-forest hover:bg-mist"
                               >
                                 <Minus className="h-3 w-3" />
                               </button>
-                              <span className="px-2 text-[12px] font-medium tabular-nums">
+                              <span className="w-6 text-center text-[12px] font-semibold tabular-nums">
                                 {item.quantity}
                               </span>
                               <button
                                 type="button"
                                 aria-label="Increase quantity"
                                 onClick={() => onUpdateQty(item.key, 1)}
-                                className="px-2 py-1 text-forest"
+                                className="flex h-7 w-7 items-center justify-center rounded-full text-forest hover:bg-mist"
                               >
                                 <Plus className="h-3 w-3" />
                               </button>
                             </div>
-                            <span className="text-[14px] font-semibold text-forest tabular-nums">
-                              {formatINR(item.unitPrice * item.quantity)}
-                            </span>
                           </div>
                         </div>
                       </div>
                     ))}
                   </div>
 
-                  {/* Reward code */}
-                  <div className="rounded-xl border border-line bg-surface p-3.5 space-y-2">
+                  {/* Reward code input */}
+                  <div className="rounded-2xl border border-line/80 bg-surface p-3.5 space-y-2">
                     <div className="flex items-center gap-1.5 text-[12px] font-medium text-forest">
                       <Tag className="h-3.5 w-3.5" />
                       <span>SCENTORA reward code</span>
@@ -268,12 +362,12 @@ export function BagDrawer({
                         placeholder="e.g. SCENT100-XXXX"
                         value={couponInput}
                         onChange={(e) => setCouponInput(e.target.value)}
-                        className="flex-1 rounded-xl border border-line bg-ivory px-3 py-2 text-[13px] uppercase"
+                        className="flex-1 rounded-full border border-line bg-ivory px-4 py-2 text-[12px] uppercase focus:border-forest focus:outline-none"
                       />
                       <button
                         type="button"
                         onClick={handleApplyCoupon}
-                        className="rounded-xl border border-line bg-mist px-3.5 py-2 text-[12px] font-medium text-forest"
+                        className="rounded-full bg-mist px-4 py-2 text-[12px] font-medium text-forest hover:bg-sage/40"
                       >
                         Apply
                       </button>
@@ -282,118 +376,232 @@ export function BagDrawer({
                       <p className="text-[11px] text-sage-deep">{couponNote}</p>
                     )}
                   </div>
+
+                  {/* Soft Sage Gift Box Banner (Screen 4 bottom!) */}
+                  {onAddGiftBox && (
+                    <button
+                      type="button"
+                      onClick={onAddGiftBox}
+                      className="w-full overflow-hidden rounded-2xl border border-line bg-mist/85 p-3 text-left flex items-center gap-3 hover:border-forest/30 transition-colors"
+                    >
+                      <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-surface text-forest">
+                        <Gift className="h-5 w-5" />
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <p className="text-[13px] font-semibold text-forest">
+                          Add a Gift Box
+                        </p>
+                        <p className="text-[11px] text-muted">
+                          Make it extra special! Tap to add duo set.
+                        </p>
+                      </div>
+                      <ResilientImage
+                        src={GIFT_FEATURE_IMAGE}
+                        alt="Luxury Gift Box"
+                        className="h-14 w-16 shrink-0 rounded-xl object-cover bg-cream"
+                      />
+                    </button>
+                  )}
                 </>
               )}
             </>
           )}
 
+          {/* SCREEN 5: Checkout Details */}
           {step === 'details' && (
-            <form id="checkout-details-form" onSubmit={handleContinueToReview} className="space-y-3">
+            <form
+              id="checkout-details-form"
+              onSubmit={(e) => void handleContinueOrSubmit(e)}
+              className="space-y-4"
+            >
+              <div className="flex items-center justify-between">
+                <h3 className="font-sans text-[15px] font-semibold text-forest">
+                  Shipping Details
+                </h3>
+                <span className="text-[11px] text-muted">{itemCount} item(s)</span>
+              </div>
+
               {savedAddresses.length > 0 && (
-                <div className="space-y-1.5 pb-2 border-b border-line">
-                  <p className="text-[12px] font-medium text-forest">Use saved address</p>
-                  <div className="flex flex-wrap gap-2">
-                    {savedAddresses.map((addr) => (
-                      <button
-                        key={addr.id}
-                        type="button"
-                        onClick={() => applySavedAddress(addr)}
-                        className="rounded-lg border border-line bg-surface px-3 py-1.5 text-[12px] text-forest hover:bg-mist"
-                      >
-                        {addr.label} — {addr.city}
-                      </button>
-                    ))}
-                  </div>
+                <div className="flex gap-2 overflow-x-auto no-scrollbar pb-1">
+                  {savedAddresses.map((addr) => (
+                    <button
+                      key={addr.id}
+                      type="button"
+                      onClick={() => applySavedAddress(addr)}
+                      className="shrink-0 rounded-full border border-line bg-surface px-3.5 py-1.5 text-[12px] text-forest hover:bg-mist"
+                    >
+                      {addr.label} — {addr.city}
+                    </button>
+                  ))}
                 </div>
               )}
 
-              <div>
-                <label className="text-[12px] text-muted">Full name</label>
-                <input
-                  value={customerName || userName || ''}
-                  onChange={(e) => setCustomerName(e.target.value)}
-                  className="mt-1 w-full rounded-xl border border-line bg-surface px-3 py-2 text-[13px]"
-                />
-                {errors.customerName && <p className="mt-1 text-[11px] text-red-700">{errors.customerName}</p>}
-              </div>
+              <div className="space-y-3">
+                <label className="relative block">
+                  <span className="sr-only">Full Name</span>
+                  <User className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-sage-deep" />
+                  <input
+                    value={customerName || userName || ''}
+                    onChange={(e) => setCustomerName(e.target.value)}
+                    placeholder="Full Name"
+                    className="w-full rounded-xl border border-line bg-surface pl-10 pr-3.5 py-3 text-[13px] focus:border-forest focus:outline-none"
+                  />
+                  {errors.customerName && (
+                    <p className="mt-1 text-[11px] text-red-700">{errors.customerName}</p>
+                  )}
+                </label>
 
-              <div>
-                <label className="text-[12px] text-muted">Email for confirmation</label>
-                <input
-                  type="email"
-                  value={customerEmail || userEmail || ''}
-                  onChange={(e) => setCustomerEmail(e.target.value)}
-                  className="mt-1 w-full rounded-xl border border-line bg-surface px-3 py-2 text-[13px]"
-                />
-                {errors.customerEmail && <p className="mt-1 text-[11px] text-red-700">{errors.customerEmail}</p>}
-              </div>
+                <label className="relative block">
+                  <span className="sr-only">Email Address</span>
+                  <Mail className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-sage-deep" />
+                  <input
+                    type="email"
+                    value={customerEmail || userEmail || ''}
+                    onChange={(e) => setCustomerEmail(e.target.value)}
+                    placeholder="Email Address"
+                    className="w-full rounded-xl border border-line bg-surface pl-10 pr-3.5 py-3 text-[13px] focus:border-forest focus:outline-none"
+                  />
+                  {errors.customerEmail && (
+                    <p className="mt-1 text-[11px] text-red-700">{errors.customerEmail}</p>
+                  )}
+                </label>
 
-              <div>
-                <label className="text-[12px] text-muted">Mobile number</label>
-                <input
-                  value={customerPhone}
-                  onChange={(e) => setCustomerPhone(e.target.value)}
-                  placeholder="10-digit mobile"
-                  className="mt-1 w-full rounded-xl border border-line bg-surface px-3 py-2 text-[13px]"
-                />
-                {errors.customerPhone && <p className="mt-1 text-[11px] text-red-700">{errors.customerPhone}</p>}
-              </div>
+                <label className="relative block">
+                  <span className="sr-only">Mobile Number</span>
+                  <Phone className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-sage-deep" />
+                  <input
+                    value={customerPhone}
+                    onChange={(e) => setCustomerPhone(e.target.value)}
+                    placeholder="Mobile Number (10 digits)"
+                    className="w-full rounded-xl border border-line bg-surface pl-10 pr-3.5 py-3 text-[13px] focus:border-forest focus:outline-none"
+                  />
+                  {errors.customerPhone && (
+                    <p className="mt-1 text-[11px] text-red-700">{errors.customerPhone}</p>
+                  )}
+                </label>
 
-              <div>
-                <label className="text-[12px] text-muted">Delivery address</label>
-                <textarea
-                  rows={2}
-                  value={shippingAddress}
-                  onChange={(e) => setShippingAddress(e.target.value)}
-                  placeholder="House/flat, street, landmark"
-                  className="mt-1 w-full rounded-xl border border-line bg-surface px-3 py-2 text-[13px]"
-                />
-                {errors.shippingAddress && <p className="mt-1 text-[11px] text-red-700">{errors.shippingAddress}</p>}
-              </div>
+                <label className="relative block">
+                  <span className="sr-only">Delivery Address</span>
+                  <MapPin className="pointer-events-none absolute left-3.5 top-3.5 h-4 w-4 text-sage-deep" />
+                  <input
+                    value={shippingAddress}
+                    onChange={(e) => setShippingAddress(e.target.value)}
+                    placeholder="Delivery Address (Flat, Street, Landmark)"
+                    className="w-full rounded-xl border border-line bg-surface pl-10 pr-3.5 py-3 text-[13px] focus:border-forest focus:outline-none"
+                  />
+                  {errors.shippingAddress && (
+                    <p className="mt-1 text-[11px] text-red-700">{errors.shippingAddress}</p>
+                  )}
+                </label>
 
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="text-[12px] text-muted">City</label>
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="text-[11px] text-muted block mb-1">State</label>
+                    <select
+                      value={stateName}
+                      onChange={(e) => {
+                        setStateName(e.target.value);
+                        if (!city) setCity(e.target.value);
+                      }}
+                      className="w-full rounded-xl border border-line bg-surface px-3 py-2.5 text-[13px] focus:border-forest focus:outline-none"
+                    >
+                      {INDIAN_STATES.map((st) => (
+                        <option key={st} value={st}>
+                          {st}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="text-[11px] text-muted block mb-1">PIN Code</label>
+                    <input
+                      maxLength={6}
+                      value={pincode}
+                      onChange={(e) => setPincode(e.target.value)}
+                      placeholder="110016"
+                      className="w-full rounded-xl border border-line bg-surface px-3 py-2.5 text-[13px] tabular-nums focus:border-forest focus:outline-none"
+                    />
+                    {errors.pincode && (
+                      <p className="mt-1 text-[11px] text-red-700">{errors.pincode}</p>
+                    )}
+                  </div>
+                </div>
+
+                <label className="block">
+                  <span className="text-[11px] text-muted block mb-1">City</span>
                   <input
                     value={city}
                     onChange={(e) => setCity(e.target.value)}
-                    className="mt-1 w-full rounded-xl border border-line bg-surface px-3 py-2 text-[13px]"
+                    placeholder="e.g. New Delhi"
+                    className="w-full rounded-xl border border-line bg-surface px-3.5 py-2.5 text-[13px] focus:border-forest focus:outline-none"
                   />
-                  {errors.city && <p className="mt-1 text-[11px] text-red-700">{errors.city}</p>}
-                </div>
-                <div>
-                  <label className="text-[12px] text-muted">PIN code</label>
+                  {errors.city && (
+                    <p className="mt-1 text-[11px] text-red-700">{errors.city}</p>
+                  )}
+                </label>
+
+                <label className="flex items-center gap-2.5 text-[13px] text-charcoal cursor-pointer pt-1">
                   <input
-                    maxLength={6}
-                    value={pincode}
-                    onChange={(e) => setPincode(e.target.value)}
-                    placeholder="400001"
-                    className="mt-1 w-full rounded-xl border border-line bg-surface px-3 py-2 text-[13px] tabular-nums"
+                    type="checkbox"
+                    checked={saveAddressNextTime}
+                    onChange={(e) => setSaveAddressNextTime(e.target.checked)}
+                    className="h-4 w-4 accent-[#243B30]"
                   />
-                  {errors.pincode && <p className="mt-1 text-[11px] text-red-700">{errors.pincode}</p>}
-                </div>
+                  <span>Save this address for next time</span>
+                </label>
+              </div>
+
+              {/* Compact Order Summary Preview */}
+              <div className="rounded-2xl border border-line/80 bg-surface p-4 space-y-2.5">
+                <p className="text-[13px] font-semibold text-forest">Order Summary</p>
+                {items.map((item) => (
+                  <div key={item.key} className="flex items-center gap-3 text-[13px]">
+                    <ResilientImage
+                      src={item.image}
+                      alt={item.formatName}
+                      className="h-10 w-10 rounded-lg object-cover bg-mist shrink-0"
+                    />
+                    <span className="flex-1 truncate text-charcoal">
+                      {item.formatName} ({item.sizeLabel}) × {item.quantity}
+                    </span>
+                    <span className="font-medium text-forest tabular-nums">
+                      {formatINR(item.unitPrice * item.quantity)}
+                    </span>
+                  </div>
+                ))}
               </div>
             </form>
           )}
 
+          {/* Review step */}
           {step === 'review' && (
             <div className="space-y-4">
-              <div className="rounded-xl border border-line bg-surface p-4 space-y-1 text-[13px]">
+              <div className="rounded-2xl border border-line bg-surface p-4 space-y-1 text-[13px]">
                 <p className="text-[11px] uppercase tracking-[0.12em] text-sage-deep">Ship to</p>
-                <p className="font-medium text-charcoal">{customerName}</p>
+                <p className="font-semibold text-charcoal">{customerName}</p>
                 <p className="text-muted">{shippingAddress}</p>
-                <p className="text-muted">{city} — {pincode}</p>
-                <p className="text-subtle">{customerEmail} · {customerPhone}</p>
+                <p className="text-muted">
+                  {city || stateName}, {stateName} — {pincode}
+                </p>
+                <p className="text-subtle">
+                  {customerEmail} · {customerPhone}
+                </p>
               </div>
 
-              <div className="rounded-xl border border-line bg-surface p-4 space-y-2 text-[13px]">
+              <div className="rounded-2xl border border-line bg-surface p-4 space-y-2.5 text-[13px]">
                 <p className="text-[11px] uppercase tracking-[0.12em] text-sage-deep">Items</p>
                 {items.map((item) => (
-                  <div key={item.key} className="flex justify-between gap-2">
-                    <span>
+                  <div key={item.key} className="flex items-center gap-3">
+                    <ResilientImage
+                      src={item.image}
+                      alt={item.formatName}
+                      className="h-12 w-10 rounded-lg object-cover bg-mist shrink-0"
+                    />
+                    <span className="flex-1 truncate">
                       {item.formatName} ({item.sizeLabel}) × {item.quantity}
                     </span>
-                    <span className="font-medium tabular-nums">
+                    <span className="font-semibold text-forest tabular-nums">
                       {formatINR(item.unitPrice * item.quantity)}
                     </span>
                   </div>
@@ -401,8 +609,8 @@ export function BagDrawer({
               </div>
 
               {!isSignedIn && (
-                <div className="rounded-xl border border-forest/30 bg-mist p-4 text-[12px] text-forest">
-                  Please sign in with Google to save your order securely to your account and earn SCENTORA Rewards points.
+                <div className="rounded-2xl border border-forest/25 bg-mist p-4 text-[12px] text-forest">
+                  Please sign in with Google to save your order securely and earn SCENTORA Rewards points.
                 </div>
               )}
 
@@ -410,49 +618,80 @@ export function BagDrawer({
             </div>
           )}
 
+          {/* SCREEN 6: Order Placed Successfully! */}
           {step === 'done' && confirmedOrder && (
-            <div className="py-6 text-center space-y-4">
-              <CheckCircle2 className="h-10 w-10 mx-auto text-forest" />
-              <div>
-                <p className="font-serif text-3xl text-forest">Thank you, {confirmedOrder.customerName.split(' ')[0]}</p>
-                <p className="mt-1 text-[13px] text-muted">
-                  Your order request is saved privately in your SCENTORA account.
+            <div className="py-8 text-center space-y-6">
+              <div className="mx-auto flex h-24 w-24 items-center justify-center rounded-full bg-sage/60 text-white">
+                <Check className="h-12 w-12" strokeWidth={2.4} />
+              </div>
+
+              <div className="space-y-1.5">
+                <h2 className="font-serif text-[32px] font-medium text-forest leading-tight">
+                  Order Placed Successfully!
+                </h2>
+                <p className="text-[14px] text-muted">
+                  Thank you for choosing SCENTORA.
                 </p>
               </div>
-              <div className="rounded-xl border border-line bg-surface p-4 text-left space-y-1.5 text-[13px]">
-                <div className="flex justify-between">
-                  <span className="text-muted">Reference</span>
-                  <span className="font-mono font-semibold text-forest">{confirmedOrder.orderReference}</span>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-muted">Total</span>
-                  <span className="font-semibold text-forest tabular-nums">{formatINR(confirmedOrder.total)}</span>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-muted">Confirmation email</span>
-                  <span className="text-sage-deep">
-                    {confirmedOrder.emailNotificationQueued ? 'Preference logged' : 'Muted in profile'}
-                  </span>
+
+              <div className="rounded-2xl bg-cream border border-line/70 px-5 py-4">
+                <p className="text-[12px] text-muted">Order Reference</p>
+                <p className="mt-1 font-mono text-[20px] font-semibold tracking-wider text-forest tabular-nums">
+                  #{confirmedOrder.orderReference}
+                </p>
+              </div>
+
+              <div className="rounded-2xl border border-line bg-surface p-4 text-left space-y-3">
+                <p className="text-[13px] font-semibold text-forest">Order Summary</p>
+                {confirmedOrder.items.map((item, idx) => (
+                  <div key={`${item.productId}-${idx}`} className="flex items-center gap-3 text-[13px]">
+                    <ResilientImage
+                      src={item.image ?? ''}
+                      alt={item.name}
+                      className="h-12 w-10 rounded-lg object-cover bg-mist shrink-0"
+                    />
+                    <span className="flex-1 truncate text-charcoal">
+                      {item.name} ({item.sizeLabel})
+                    </span>
+                    <span className="font-semibold text-forest tabular-nums">
+                      {formatINR(item.unitPrice * item.quantity)}
+                    </span>
+                  </div>
+                ))}
+                <div className="flex justify-between border-t border-line pt-2.5 text-[14px] font-semibold text-forest">
+                  <span>Total</span>
+                  <span className="tabular-nums">{formatINR(confirmedOrder.total)}</span>
                 </div>
               </div>
+
               <button
                 type="button"
                 onClick={handleClose}
-                className="w-full rounded-xl bg-forest px-4 py-2.5 text-[13px] font-medium text-white"
+                className="w-full rounded-full bg-forest py-3.5 text-[14px] font-medium text-white hover:bg-forest-hover transition-colors"
               >
-                Continue discovering
+                Continue Shopping
               </button>
+
+              <p className="font-serif italic text-[17px] text-forest/80 pt-1">
+                Your Signature. Your Scent.
+              </p>
             </div>
           )}
         </div>
 
-        {/* Drawer Footer */}
+        {/* Sticky Drawer Footer */}
         {step !== 'done' && items.length > 0 && (
-          <div className="border-t border-line bg-surface px-5 py-4 space-y-3">
-            <div className="space-y-1 text-[13px]">
+          <div className="border-t border-line bg-surface px-5 py-4 space-y-3 pb-[calc(1rem+env(safe-area-inset-bottom))]">
+            <div className="space-y-1.5 text-[13px]">
               <div className="flex justify-between text-muted">
                 <span>Subtotal</span>
-                <span className="tabular-nums">{formatINR(subtotal)}</span>
+                <span className="tabular-nums font-medium text-charcoal">
+                  {formatINR(subtotal)}
+                </span>
+              </div>
+              <div className="flex justify-between text-muted">
+                <span>Shipping</span>
+                <span className="font-medium text-forest">Free</span>
               </div>
               {discount > 0 && (
                 <div className="flex justify-between text-sage-deep">
@@ -460,8 +699,8 @@ export function BagDrawer({
                   <span className="tabular-nums">-{formatINR(discount)}</span>
                 </div>
               )}
-              <div className="flex justify-between pt-1.5 border-t border-line text-[15px] font-semibold text-forest">
-                <span>Total (incl. tax est.)</span>
+              <div className="flex justify-between pt-2 border-t border-line text-[16px] font-semibold text-forest">
+                <span>Total</span>
                 <span className="tabular-nums">{formatINR(finalTotal)}</span>
               </div>
             </div>
@@ -470,53 +709,40 @@ export function BagDrawer({
               <button
                 type="button"
                 onClick={() => setStep('details')}
-                className="w-full rounded-xl bg-forest py-3 text-[14px] font-medium text-white hover:bg-forest-hover transition-colors"
+                className="w-full inline-flex items-center justify-center gap-2 rounded-full bg-forest py-3.5 text-[14px] font-medium text-white hover:bg-forest-hover transition-colors"
               >
-                Proceed to checkout
+                <span>Proceed to Checkout</span>
+                <ArrowRight className="h-4 w-4" />
               </button>
             )}
 
             {step === 'details' && (
-              <div className="flex gap-2">
-                <button
-                  type="button"
-                  onClick={() => setStep('bag')}
-                  className="rounded-xl border border-line px-4 py-2.5 text-[13px] text-charcoal"
-                >
-                  Back
-                </button>
-                <button
-                  type="submit"
-                  form="checkout-details-form"
-                  className="flex-1 rounded-xl bg-forest py-2.5 text-[14px] font-medium text-white hover:bg-forest-hover"
-                >
-                  Review order
-                </button>
-              </div>
+              <button
+                type="submit"
+                form="checkout-details-form"
+                className="w-full inline-flex items-center justify-center gap-2 rounded-full bg-forest py-3.5 text-[14px] font-medium text-white hover:bg-forest-hover transition-colors"
+              >
+                <span>Continue to Review</span>
+                <ArrowRight className="h-4 w-4" />
+              </button>
             )}
 
             {step === 'review' && (
-              <div className="flex gap-2">
-                <button
-                  type="button"
-                  onClick={() => setStep('details')}
-                  className="rounded-xl border border-line px-4 py-2.5 text-[13px] text-charcoal"
-                >
-                  Edit
-                </button>
-                <button
-                  type="button"
-                  disabled={submitting}
-                  onClick={handleSubmitOrder}
-                  className="flex-1 rounded-xl bg-forest py-2.5 text-[14px] font-medium text-white hover:bg-forest-hover disabled:opacity-60"
-                >
+              <button
+                type="button"
+                disabled={submitting}
+                onClick={() => void handleSubmitOrder()}
+                className="w-full inline-flex items-center justify-center gap-2 rounded-full bg-forest py-3.5 text-[14px] font-medium text-white hover:bg-forest-hover transition-colors disabled:opacity-60"
+              >
+                <span>
                   {!isSignedIn
-                    ? 'Sign in & place order'
+                    ? 'Sign in & Place Order'
                     : submitting
-                    ? 'Saving order...'
-                    : 'Submit order'}
-                </button>
-              </div>
+                      ? 'Saving order...'
+                      : 'Place Order'}
+                </span>
+                <ArrowRight className="h-4 w-4" />
+              </button>
             )}
           </div>
         )}

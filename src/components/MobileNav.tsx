@@ -1,4 +1,4 @@
-import { Compass, LayoutGrid, Sparkles, Repeat } from 'lucide-react';
+import { Home, ShoppingBag, Sparkles, User } from 'lucide-react';
 import { AppView } from './Header';
 
 interface MobileNavProps {
@@ -13,20 +13,20 @@ export function MobileNav({
   const items: {
     id: AppView;
     label: string;
-    icon: typeof Compass;
+    icon: typeof Home;
   }[] = [
-    { id: 'home', label: 'Home', icon: Compass },
-    { id: 'shop', label: 'Shop', icon: LayoutGrid },
+    { id: 'home', label: 'Home', icon: Home },
+    { id: 'shop', label: 'Shop', icon: ShoppingBag },
     { id: 'ai', label: 'AI Studio', icon: Sparkles },
-    { id: 'replenish', label: 'Replenish', icon: Repeat },
+    { id: 'profile', label: 'Profile', icon: User },
   ];
 
   return (
     <nav
       aria-label="Mobile navigation"
-      className="fixed bottom-0 inset-x-0 z-40 md:hidden border-t border-line bg-ivory/95 backdrop-blur-sm pb-[env(safe-area-inset-bottom)]"
+      className="fixed bottom-0 inset-x-0 z-40 md:hidden border-t border-line/80 bg-surface/95 backdrop-blur-md pb-[env(safe-area-inset-bottom)]"
     >
-      <div className="grid grid-cols-4 h-15">
+      <div className="grid grid-cols-4 h-[60px]">
         {items.map((item) => {
           const Icon = item.icon;
           const isActive = activeView === item.id;
@@ -35,11 +35,15 @@ export function MobileNav({
               key={item.id}
               type="button"
               onClick={() => onNavigate(item.id)}
-              className={`flex flex-col items-center justify-center gap-0.5 text-[11px] transition-colors ${
-                isActive ? 'text-forest font-medium' : 'text-muted'
+              className={`flex flex-col items-center justify-center gap-0.5 text-[11px] min-h-[44px] transition-colors ${
+                isActive ? 'text-forest font-semibold' : 'text-muted'
               }`}
             >
-              <Icon className="h-[18px] w-[18px]" strokeWidth={isActive ? 2 : 1.6} />
+              <Icon
+                className="h-[20px] w-[20px]"
+                strokeWidth={isActive ? 2.2 : 1.6}
+                fill={isActive && item.id === 'home' ? 'currentColor' : 'none'}
+              />
               <span className="truncate">{item.label}</span>
             </button>
           );

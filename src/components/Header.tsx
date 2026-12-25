@@ -35,24 +35,21 @@ export function Header({
   ];
 
   return (
-    <header className="sticky top-0 z-40 border-b border-line bg-ivory/95 backdrop-blur-sm">
-      <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-3 px-4 sm:px-6 lg:px-8">
+    <header className="sticky top-0 z-40 border-b border-line/70 bg-ivory/92 backdrop-blur-md">
+      <div className="mx-auto flex h-14 md:h-16 max-w-6xl items-center justify-between gap-3 px-4 sm:px-6 lg:px-8">
         <button
           type="button"
           onClick={() => onNavigate('home')}
-          className="flex shrink-0 items-baseline gap-2 text-left"
+          className="flex shrink-0 items-baseline gap-2 text-left min-h-[40px] items-center"
         >
-          <span className="font-serif text-[24px] sm:text-[26px] font-medium tracking-[0.08em] text-forest leading-none">
+          <span className="font-serif text-[23px] sm:text-[26px] font-medium tracking-[0.12em] text-forest leading-none">
             SCENTORA
-          </span>
-          <span className="hidden sm:inline text-[11px] uppercase tracking-[0.16em] text-sage-deep">
-            AURA
           </span>
         </button>
 
         <nav
           aria-label="Primary navigation"
-          className="hidden md:flex items-center gap-0.5 lg:gap-1.5"
+          className="hidden md:flex items-center gap-1 lg:gap-2"
         >
           {navItems.map((item) => {
             const isActive = activeView === item.id;
@@ -61,15 +58,15 @@ export function Header({
                 key={item.id}
                 type="button"
                 onClick={() => onNavigate(item.id)}
-                className={`rounded-xl px-2.5 lg:px-3 py-1.5 text-[13px] whitespace-nowrap transition-colors ${
+                className={`rounded-full px-3 py-1.5 text-[13px] whitespace-nowrap shrink-0 transition-colors ${
                   isActive
-                    ? 'bg-mist font-medium text-forest'
-                    : 'text-muted hover:text-forest hover:bg-mist/60'
+                    ? 'bg-forest font-medium text-white'
+                    : 'text-muted hover:text-forest hover:bg-mist/80'
                 }`}
               >
                 {item.label}
                 {item.id === 'admin' && isAdmin && (
-                  <span className="ml-1.5 inline-block h-1.5 w-1.5 rounded-full bg-forest align-middle" />
+                  <span className="sr-only"> (admin enabled)</span>
                 )}
               </button>
             );
@@ -82,16 +79,13 @@ export function Header({
             onClick={() => onNavigate('profile')}
             aria-label={user ? 'Open account profile' : 'Sign in or open profile'}
             title={user ? user.displayName || 'Account' : 'Profile & Sign in'}
-            className={`relative flex h-9 w-9 items-center justify-center rounded-xl border transition-colors ${
+            className={`relative flex h-10 w-10 items-center justify-center rounded-full border transition-colors ${
               activeView === 'profile'
                 ? 'border-forest bg-mist text-forest'
                 : 'border-line bg-surface text-forest hover:border-forest/40'
             }`}
           >
             <UserIcon className="h-[18px] w-[18px]" strokeWidth={1.7} />
-            {user && (
-              <span className="absolute top-1.5 right-1.5 h-1.5 w-1.5 rounded-full bg-forest" />
-            )}
           </button>
 
           <button
@@ -99,11 +93,11 @@ export function Header({
             onClick={onOpenWishlist}
             aria-label={`Open wishlist (${wishlistCount} saved)`}
             title="Wishlist"
-            className="relative flex h-9 w-9 items-center justify-center rounded-xl border border-line bg-surface text-forest hover:border-forest/40 transition-colors"
+            className="relative flex h-10 w-10 items-center justify-center rounded-full border border-line bg-surface text-forest hover:border-forest/40 transition-colors"
           >
             <Heart className="h-[18px] w-[18px]" strokeWidth={1.7} />
             {wishlistCount > 0 && (
-              <span className="absolute -top-1 -right-1 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-citrus px-1 text-[10px] font-semibold text-forest tabular-nums">
+              <span className="absolute -top-0.5 -right-0.5 flex h-4.5 min-w-[18px] items-center justify-center rounded-full bg-citrus px-1 text-[10px] font-semibold text-forest tabular-nums">
                 {wishlistCount}
               </span>
             )}
@@ -114,11 +108,11 @@ export function Header({
             onClick={onOpenBag}
             aria-label={`Open bag (${bagCount} items)`}
             title="Your Bag"
-            className="relative flex h-9 w-9 items-center justify-center rounded-xl bg-forest text-white hover:bg-forest-hover transition-colors"
+            className="relative flex h-10 w-10 items-center justify-center rounded-full bg-forest text-white hover:bg-forest-hover transition-colors"
           >
             <ShoppingBag className="h-[18px] w-[18px]" strokeWidth={1.7} />
             {bagCount > 0 && (
-              <span className="absolute -top-1 -right-1 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-citrus px-1 text-[10px] font-semibold text-forest tabular-nums">
+              <span className="absolute -top-0.5 -right-0.5 flex h-4.5 min-w-[18px] items-center justify-center rounded-full bg-citrus px-1 text-[10px] font-semibold text-forest tabular-nums">
                 {bagCount}
               </span>
             )}

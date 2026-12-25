@@ -5,18 +5,19 @@
   --font-sans: "DM Sans", system-ui, -apple-system, sans-serif;
   --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, monospace;
 
-  --color-ivory: #f7f7f0;
-  --color-mist: #e8efe7;
-  --color-forest: #263c32;
-  --color-forest-hover: #1d2f27;
+  --color-ivory: #f6f4ec;
+  --color-cream: #efece1;
+  --color-mist: #e4ebe2;
+  --color-forest: #243b30;
+  --color-forest-hover: #1a2d24;
   --color-sage: #a7b89b;
-  --color-sage-deep: #5e7257;
+  --color-sage-deep: #556b4f;
   --color-citrus: #e5e99c;
-  --color-charcoal: #292d29;
-  --color-muted: #5a6058;
-  --color-subtle: #767d73;
-  --color-line: #d8e0d5;
-  --color-surface: #ffffff;
+  --color-charcoal: #262b26;
+  --color-muted: #585f56;
+  --color-subtle: #737a70;
+  --color-line: #d6ddd2;
+  --color-surface: #fdfcf7;
 }
 
 @layer base {
@@ -27,6 +28,7 @@
     font-family: var(--font-sans);
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
+    -webkit-tap-highlight-color: transparent;
   }
 
   body {
@@ -89,6 +91,11 @@ input[type="range"].sheet-slider::-moz-range-thumb {
 .no-scrollbar {
   -ms-overflow-style: none;
   scrollbar-width: none;
+}
+
+/* Soft botanical card shadow matching reference aesthetic */
+.soft-card {
+  box-shadow: 0 2px 12px -4px rgba(36, 59, 48, 0.06);
 }
 
 @media (prefers-reduced-motion: reduce) {
