@@ -572,7 +572,7 @@ export function ReplenishView({
                 onClick={onSignIn}
                 className="rounded-full bg-forest px-6 py-2.5 text-[13px] font-medium text-white"
               >
-                Sign in with Google
+                Sign In / Create Account
               </button>
             </div>
           ) : subscriptions.length === 0 ? (

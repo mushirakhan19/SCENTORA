@@ -1,5 +1,6 @@
 import 'dotenv/config';
 import express from 'express';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { GoogleGenAI } from '@google/genai';
@@ -156,6 +157,238 @@ function handleRouteError(res: express.Response, error: unknown): void {
 // ---------- Health Check ----------
 app.get('/api/health', (_req, res) => {
   res.json({ ok: true, aiConfigured: Boolean(getAiClient()) });
+});
+
+// ---------- Locked Admin Auth (Strictly mushirakhan070@gmail.com + Server-Side Password) ----------
+const AUTHORIZED_ADMIN_EMAIL = 'mushirakhan070@gmail.com';
+const SESSION_TTL_MS = 8 * 60 * 60 * 1000;
+const RATE_WINDOW_MS = 15 * 60 * 1000;
+const MAX_LOGIN_ATTEMPTS = 5;
+
+const SESSION_SIGNING_KEY =
+  process.env.ADMIN_SESSION_SECRET && process.env.ADMIN_SESSION_SECRET.length >= 16
+    ? process.env.ADMIN_SESSION_SECRET
+    : crypto.randomBytes(32).toString('hex');
+
+interface StoredAdminCredential {
+  email: string;
+  salt: string;
+  hashHex: string;
+}
+
+let claimedAdminCredential: StoredAdminCredential | null = null;
+const revokedTokenHashes = new Set<string>();
+const loginAttemptsByIp = new Map<string, { count: number; resetAt: number }>();
+
+function safeEqualText(a: string, b: string): boolean {
+  const bufA = Buffer.from(a, 'utf8');
+  const bufB = Buffer.from(b, 'utf8');
+  if (bufA.length !== bufB.length) {
+    // Still perform a dummy comparison to reduce timing variance
+    crypto.timingSafeEqual(bufA, bufA);
+    return false;
+  }
+  return crypto.timingSafeEqual(bufA, bufB);
+}
+
+function hashPassword(password: string, saltHex?: string): { salt: string; hashHex: string } {
+  const salt = saltHex ?? crypto.randomBytes(16).toString('hex');
+  const derived = crypto.scryptSync(password, salt, 64).toString('hex');
+  return { salt, hashHex: derived };
+}
+
+function verifyPasswordAgainstStored(password: string, stored: StoredAdminCredential): boolean {
+  const candidate = hashPassword(password, stored.salt).hashHex;
+  const bufA = Buffer.from(candidate, 'hex');
+  const bufB = Buffer.from(stored.hashHex, 'hex');
+  if (bufA.length !== bufB.length) return false;
+  return crypto.timingSafeEqual(bufA, bufB);
+}
+
+function getEnvAdminPassword(): string {
+  const raw = (process.env.ADMIN_PASSWORD ?? '').trim();
+  return raw.startsWith('MY_ADMIN_') ? '' : raw;
+}
+
+function validateStrongPassword(password: string): string | null {
+  if (password.length < 10) return 'Password must be at least 10 characters long.';
+  if (!/[a-z]/.test(password) || !/[A-Z]/.test(password) || !/[0-9]/.test(password)) {
+    return 'Password must include uppercase, lowercase, and at least one number.';
+  }
+  return null;
+}
+
+function signAdminToken(email: string): { token: string; expiresAt: number } {
+  const expiresAt = Date.now() + SESSION_TTL_MS;
+  const payload = Buffer.from(
+    JSON.stringify({ email, exp: expiresAt, jti: crypto.randomBytes(12).toString('hex') }),
+    'utf8'
+  ).toString('base64url');
+  const signature = crypto
+    .createHmac('sha256', SESSION_SIGNING_KEY)
+    .update(payload)
+    .digest('base64url');
+  return { token: `${payload}.${signature}`, expiresAt };
+}
+
+function tokenFingerprint(token: string): string {
+  return crypto.createHash('sha256').update(token).digest('hex');
+}
+
+function verifyAdminToken(token: string): { valid: boolean; email?: string; expiresAt?: number } {
+  if (!token || revokedTokenHashes.has(tokenFingerprint(token))) {
+    return { valid: false };
+  }
+  const parts = token.split('.');
+  if (parts.length !== 2) return { valid: false };
+  const [payload, signature] = parts;
+  const expectedSig = crypto
+    .createHmac('sha256', SESSION_SIGNING_KEY)
+    .update(payload)
+    .digest('base64url');
+  if (!safeEqualText(signature, expectedSig)) return { valid: false };
+
+  try {
+    const parsed = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8')) as {
+      email?: string;
+      exp?: number;
+    };
+    if (
+      !parsed.email ||
+      typeof parsed.exp !== 'number' ||
+      parsed.exp < Date.now() ||
+      !safeEqualText(parsed.email.toLowerCase(), AUTHORIZED_ADMIN_EMAIL)
+    ) {
+      return { valid: false };
+    }
+    return { valid: true, email: parsed.email, expiresAt: parsed.exp };
+  } catch {
+    return { valid: false };
+  }
+}
+
+function checkRateLimit(req: express.Request): boolean {
+  const ip = (req.ip || req.socket.remoteAddress || 'unknown').slice(0, 64);
+  const now = Date.now();
+  const entry = loginAttemptsByIp.get(ip);
+  if (!entry || now > entry.resetAt) {
+    loginAttemptsByIp.set(ip, { count: 1, resetAt: now + RATE_WINDOW_MS });
+    return true;
+  }
+  if (entry.count >= MAX_LOGIN_ATTEMPTS) return false;
+  entry.count += 1;
+  return true;
+}
+
+function resetRateLimit(req: express.Request): void {
+  const ip = (req.ip || req.socket.remoteAddress || 'unknown').slice(0, 64);
+  loginAttemptsByIp.delete(ip);
+}
+
+app.get('/api/admin/status', (_req, res) => {
+  const envConfigured = getEnvAdminPassword().length > 0;
+  const setupRequired = !envConfigured && !claimedAdminCredential;
+  res.json({ envConfigured, setupRequired });
+});
+
+app.post('/api/admin/setup', (req, res) => {
+  if (!checkRateLimit(req)) {
+    res.status(429).json({ error: 'Too many attempts. Please wait 15 minutes and try again.' });
+    return;
+  }
+  if (getEnvAdminPassword().length > 0 || claimedAdminCredential) {
+    res.status(409).json({ error: 'Admin password is already configured. Please sign in.' });
+    return;
+  }
+
+  const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
+  const password = typeof req.body?.password === 'string' ? req.body.password : '';
+
+  if (!safeEqualText(email, AUTHORIZED_ADMIN_EMAIL)) {
+    res.status(403).json({ error: 'Only the authorised administrator email can claim access.' });
+    return;
+  }
+
+  const strengthError = validateStrongPassword(password);
+  if (strengthError) {
+    res.status(400).json({ error: strengthError });
+    return;
+  }
+
+  const { salt, hashHex } = hashPassword(password);
+  claimedAdminCredential = { email: AUTHORIZED_ADMIN_EMAIL, salt, hashHex };
+  resetRateLimit(req);
+
+  const session = signAdminToken(AUTHORIZED_ADMIN_EMAIL);
+  res.json({
+    ok: true,
+    email: AUTHORIZED_ADMIN_EMAIL,
+    token: session.token,
+    expiresAt: session.expiresAt,
+  });
+});
+
+app.post('/api/admin/login', (req, res) => {
+  if (!checkRateLimit(req)) {
+    res.status(429).json({ error: 'Too many attempts. Please wait 15 minutes and try again.' });
+    return;
+  }
+
+  const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
+  const password = typeof req.body?.password === 'string' ? req.body.password : '';
+  const envPassword = getEnvAdminPassword();
+
+  if (!email || !password) {
+    res.status(400).json({ error: 'Enter both email address and password.' });
+    return;
+  }
+
+  const emailOk = safeEqualText(email, AUTHORIZED_ADMIN_EMAIL);
+  let passwordOk = false;
+
+  if (envPassword.length > 0) {
+    // Environment secret always overrides any in-memory claimed credential
+    passwordOk = safeEqualText(password, envPassword);
+  } else if (claimedAdminCredential) {
+    passwordOk = verifyPasswordAgainstStored(password, claimedAdminCredential);
+  } else {
+    res.status(409).json({ error: 'Create your admin password first to unlock the console.' });
+    return;
+  }
+
+  if (!emailOk || !passwordOk) {
+    res.status(401).json({ error: 'Invalid admin email or password.' });
+    return;
+  }
+
+  resetRateLimit(req);
+  const session = signAdminToken(AUTHORIZED_ADMIN_EMAIL);
+  res.json({
+    ok: true,
+    email: AUTHORIZED_ADMIN_EMAIL,
+    token: session.token,
+    expiresAt: session.expiresAt,
+  });
+});
+
+app.get('/api/admin/verify', (req, res) => {
+  const authHeader = req.headers.authorization ?? '';
+  const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+  const result = verifyAdminToken(token);
+  if (!result.valid) {
+    res.status(401).json({ valid: false });
+    return;
+  }
+  res.json({ valid: true, email: result.email, expiresAt: result.expiresAt });
+});
+
+app.post('/api/admin/logout', (req, res) => {
+  const authHeader = req.headers.authorization ?? '';
+  const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+  if (token) {
+    revokedTokenHashes.add(tokenFingerprint(token));
+  }
+  res.json({ ok: true });
 });
 
 // ---------- 1 & 2. Conversational Assistant / Chat ----------

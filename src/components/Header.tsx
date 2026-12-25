@@ -31,7 +31,6 @@ export function Header({
     { id: 'ai', label: 'AI Studio' },
     { id: 'replenish', label: 'Replenish' },
     { id: 'rewards', label: 'Rewards' },
-    { id: 'admin', label: 'Admin' },
   ];
 
   return (
@@ -65,9 +64,6 @@ export function Header({
                 }`}
               >
                 {item.label}
-                {item.id === 'admin' && isAdmin && (
-                  <span className="sr-only"> (admin enabled)</span>
-                )}
               </button>
             );
           })}

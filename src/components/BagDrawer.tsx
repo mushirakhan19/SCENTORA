@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   ArrowLeft,
   ArrowRight,
@@ -108,6 +108,26 @@ export function BagDrawer({
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [confirmedOrder, setConfirmedOrder] = useState<OrderRecord | null>(null);
 
+  useEffect(() => {
+    if (!open) return;
+    if (userName) {
+      setCustomerName((prev) => (prev.trim().length > 0 ? prev : userName));
+    }
+    if (userEmail) {
+      setCustomerEmail((prev) => (prev.trim().length > 0 ? prev : userEmail));
+    }
+  }, [open, userName, userEmail]);
+
+  useEffect(() => {
+    if (!open || savedAddresses.length === 0) return;
+    const first = savedAddresses[0];
+    setCustomerPhone((prev) => (prev.trim().length > 0 ? prev : first.phone));
+    setShippingAddress((prev) => (prev.trim().length > 0 ? prev : first.line1));
+    setCity((prev) => (prev.trim().length > 0 ? prev : first.city));
+    setStateName((prev) => prev || first.state || 'Delhi');
+    setPincode((prev) => (prev.trim().length > 0 ? prev : first.pincode));
+  }, [open, savedAddresses]);
+
   if (!open) return null;
 
   const { itemCount, subtotal } = computeBagTotals(items);
@@ -139,32 +159,24 @@ export function BagDrawer({
     setCouponNote(`Applied: ${res.label} (-${formatINR(res.discount)})`);
   };
 
-  const handleContinueOrSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const resolvedName = customerName || userName || '';
-    const resolvedEmail = customerEmail || userEmail || '';
-    const fieldErrors = validateCheckoutDetails({
-      customerName: resolvedName,
-      customerEmail: resolvedEmail,
-      customerPhone,
-      shippingAddress,
-      city: city || stateName,
-      pincode,
-    });
-    setErrors(fieldErrors);
-    if (Object.keys(fieldErrors).length === 0) {
-      setCustomerName(resolvedName);
-      setCustomerEmail(resolvedEmail);
-      if (!city) setCity(stateName);
-      setStep('review');
-    }
-  };
-
-  const handleSubmitOrder = async () => {
-    if (!isSignedIn) {
-      onSignIn();
-      return;
-    }
+  const handleSubmitOrder = async (override?: {
+    name: string;
+    email: string;
+    phone: string;
+    address: string;
+    city: string;
+    state: string;
+    pincode: string;
+  }) => {
+    const payload = override ?? {
+      name: customerName.trim(),
+      email: customerEmail.trim(),
+      phone: customerPhone.trim(),
+      address: shippingAddress.trim(),
+      city: (city || stateName).trim(),
+      state: stateName,
+      pincode: pincode.trim(),
+    };
     setSubmitting(true);
     setSubmitError(null);
     try {
@@ -172,34 +184,67 @@ export function BagDrawer({
         try {
           await onSaveAddress({
             label: 'Home',
-            fullName: customerName.trim(),
-            phone: customerPhone.trim(),
-            line1: shippingAddress.trim(),
-            city: (city || stateName).trim(),
-            state: stateName,
-            pincode: pincode.trim(),
+            fullName: payload.name,
+            phone: payload.phone,
+            line1: payload.address,
+            city: payload.city,
+            state: payload.state,
+            pincode: payload.pincode,
           });
         } catch {
           // Non-blocking address save
         }
       }
       const order = await onPlaceOrder({
-        customerName: customerName.trim(),
-        customerEmail: customerEmail.trim(),
-        customerPhone: customerPhone.trim(),
-        shippingAddress: shippingAddress.trim(),
-        city: (city || stateName).trim(),
-        pincode: pincode.trim(),
+        customerName: payload.name,
+        customerEmail: payload.email,
+        customerPhone: payload.phone,
+        shippingAddress: payload.address,
+        city: payload.city,
+        pincode: payload.pincode,
         subtotal,
         discount,
         rewardCode: appliedCoupon?.code,
       });
       setConfirmedOrder(order);
       setStep('done');
-    } catch {
-      setSubmitError('Could not save your order. Please verify your details and retry.');
+    } catch (err) {
+      setSubmitError(
+        err instanceof Error && err.message
+          ? err.message
+          : 'Could not save your order. Please verify your details and retry.'
+      );
     } finally {
       setSubmitting(false);
+    }
+  };
+
+  const handleContinueOrSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSubmitError(null);
+    const resolvedName = customerName.trim();
+    const resolvedEmail = customerEmail.trim();
+    const resolvedCity = (city || stateName).trim();
+    const fieldErrors = validateCheckoutDetails({
+      customerName: resolvedName,
+      customerEmail: resolvedEmail,
+      customerPhone,
+      shippingAddress,
+      city: resolvedCity,
+      pincode,
+    });
+    setErrors(fieldErrors);
+    if (Object.keys(fieldErrors).length === 0) {
+      if (!city.trim()) setCity(resolvedCity);
+      await handleSubmitOrder({
+        name: resolvedName,
+        email: resolvedEmail,
+        phone: customerPhone.trim(),
+        address: shippingAddress.trim(),
+        city: resolvedCity,
+        state: stateName,
+        pincode: pincode.trim(),
+      });
     }
   };
 
@@ -414,12 +459,31 @@ export function BagDrawer({
               onSubmit={(e) => void handleContinueOrSubmit(e)}
               className="space-y-4"
             >
-              <div className="flex items-center justify-between">
+              <div className="flex items-center justify-between gap-2">
                 <h3 className="font-sans text-[15px] font-semibold text-forest">
                   Shipping Details
                 </h3>
                 <span className="text-[11px] text-muted">{itemCount} item(s)</span>
               </div>
+
+              {!isSignedIn && (
+                <div className="flex items-center justify-between gap-3 rounded-2xl border border-forest/15 bg-mist/75 px-3.5 py-2.5 text-[12px] text-forest">
+                  <span>Checking out as guest — or sign in to sync orders.</span>
+                  <button
+                    type="button"
+                    onClick={onSignIn}
+                    className="shrink-0 rounded-full bg-surface border border-forest/20 px-3 py-1 text-[11px] font-semibold text-forest hover:bg-forest hover:text-white transition-colors"
+                  >
+                    Sign In
+                  </button>
+                </div>
+              )}
+
+              {submitError && (
+                <div className="rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-[12px] text-red-800">
+                  {submitError}
+                </div>
+              )}
 
               {savedAddresses.length > 0 && (
                 <div className="flex gap-2 overflow-x-auto no-scrollbar pb-1">
@@ -441,7 +505,7 @@ export function BagDrawer({
                   <span className="sr-only">Full Name</span>
                   <User className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-sage-deep" />
                   <input
-                    value={customerName || userName || ''}
+                    value={customerName}
                     onChange={(e) => setCustomerName(e.target.value)}
                     placeholder="Full Name"
                     className="w-full rounded-xl border border-line bg-surface pl-10 pr-3.5 py-3 text-[13px] focus:border-forest focus:outline-none"
@@ -456,7 +520,7 @@ export function BagDrawer({
                   <Mail className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-sage-deep" />
                   <input
                     type="email"
-                    value={customerEmail || userEmail || ''}
+                    value={customerEmail}
                     onChange={(e) => setCustomerEmail(e.target.value)}
                     placeholder="Email Address"
                     className="w-full rounded-xl border border-line bg-surface pl-10 pr-3.5 py-3 text-[13px] focus:border-forest focus:outline-none"
@@ -639,6 +703,12 @@ export function BagDrawer({
                 <p className="mt-1 font-mono text-[20px] font-semibold tracking-wider text-forest tabular-nums">
                   #{confirmedOrder.orderReference}
                 </p>
+                {(confirmedOrder.userId === 'guest' ||
+                  confirmedOrder.userId.startsWith('local_')) && (
+                  <p className="mt-1.5 text-[11px] text-sage-deep">
+                    Saved to My Orders on this device.
+                  </p>
+                )}
               </div>
 
               <div className="rounded-2xl border border-line bg-surface p-4 text-left space-y-3">
@@ -720,9 +790,10 @@ export function BagDrawer({
               <button
                 type="submit"
                 form="checkout-details-form"
-                className="w-full inline-flex items-center justify-center gap-2 rounded-full bg-forest py-3.5 text-[14px] font-medium text-white hover:bg-forest-hover transition-colors"
+                disabled={submitting}
+                className="w-full inline-flex items-center justify-center gap-2 rounded-full bg-forest py-3.5 text-[14px] font-medium text-white hover:bg-forest-hover transition-colors disabled:opacity-60"
               >
-                <span>Continue to Review</span>
+                <span>{submitting ? 'Placing order...' : 'Place Order'}</span>
                 <ArrowRight className="h-4 w-4" />
               </button>
             )}
@@ -734,13 +805,7 @@ export function BagDrawer({
                 onClick={() => void handleSubmitOrder()}
                 className="w-full inline-flex items-center justify-center gap-2 rounded-full bg-forest py-3.5 text-[14px] font-medium text-white hover:bg-forest-hover transition-colors disabled:opacity-60"
               >
-                <span>
-                  {!isSignedIn
-                    ? 'Sign in & Place Order'
-                    : submitting
-                      ? 'Saving order...'
-                      : 'Place Order'}
-                </span>
+                <span>{submitting ? 'Saving order...' : 'Place Order'}</span>
                 <ArrowRight className="h-4 w-4" />
               </button>
             )}

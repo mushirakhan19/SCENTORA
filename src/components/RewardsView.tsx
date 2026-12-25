@@ -172,7 +172,7 @@ export function RewardsView({
           <div className="rounded-xl border border-line bg-surface p-6 text-[13px] text-muted">
             {isSignedIn
               ? 'Your points ledger will update automatically as you shop and complete quizzes.'
-              : 'Sign in with Google to activate your SCENTORA Rewards ledger.'}
+              : 'Sign in to activate your SCENTORA Rewards ledger.'}
           </div>
         ) : (
           <div className="divide-y divide-line rounded-xl border border-line bg-surface">

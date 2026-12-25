@@ -299,7 +299,7 @@ export function ProfileView({
                   onClick={onSignIn}
                   className="mt-1.5 rounded-full bg-forest px-4 py-1.5 text-[12px] font-medium text-white hover:bg-forest-hover"
                 >
-                  Sign in with Google
+                  Sign In / Create Account
                 </button>
               )}
             </div>
@@ -827,22 +827,20 @@ export function ProfileView({
           {/* TAB 4: Orders & Reorder + Reminders */}
           {tab === 'orders' && (
             <div className="space-y-6">
-              {!userSignedIn ? (
+              {orders.length === 0 ? (
                 <div className="rounded-2xl border border-line bg-surface p-8 text-center space-y-3 soft-card">
-                  <p className="text-[14px] text-muted">
-                    Sign in with Google to view your private order history and reorder past bottles.
+                  <p className="text-[13px] text-muted">
+                    No orders yet. Completed checkouts appear here with one-tap reorder.
                   </p>
-                  <button
-                    type="button"
-                    onClick={onSignIn}
-                    className="rounded-full bg-forest px-6 py-2.5 text-[13px] font-medium text-white"
-                  >
-                    Sign in
-                  </button>
-                </div>
-              ) : orders.length === 0 ? (
-                <div className="rounded-2xl border border-line bg-surface p-8 text-center text-[13px] text-muted soft-card">
-                  No orders yet. Completed checkouts appear here with one-tap reorder.
+                  {!userSignedIn && (
+                    <button
+                      type="button"
+                      onClick={onSignIn}
+                      className="rounded-full bg-forest px-6 py-2.5 text-[13px] font-medium text-white"
+                    >
+                      Sign In
+                    </button>
+                  )}
                 </div>
               ) : (
                 <div className="space-y-3">

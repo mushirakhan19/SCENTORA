@@ -10,9 +10,11 @@ import { IntelligenceView } from './components/IntelligenceView';
 import { ReplenishView } from './components/ReplenishView';
 import { ProfileTab, ProfileView } from './components/ProfileView';
 import { RewardsView } from './components/RewardsView';
-import { AdminView } from './components/AdminView';
+import { AdminDashboard } from './components/AdminDashboard';
 import { ProductModal } from './components/ProductModal';
 import { BagDrawer } from './components/BagDrawer';
+import { SignInModal } from './components/SignInModal';
+import { isSupabaseConfigured } from './lib/supabase';
 import {
   CollectionId,
   DEFAULT_STORE_PRODUCTS,
@@ -101,6 +103,13 @@ const LS_KEYS = {
   wardrobe: 'scentora_v2_wardrobe',
   coupons: 'scentora_v2_coupons',
   aiConsent: 'scentora_v3_ai_consent',
+  orders: 'scentora_local_orders_v1',
+  addresses: 'scentora_local_addresses_v1',
+  points: 'scentora_local_points_v1',
+  rewards: 'scentora_local_rewards_v1',
+  reminders: 'scentora_local_reminders_v1',
+  subscriptions: 'scentora_local_subs_v1',
+  catalog: 'scentora_local_catalog_v1',
 };
 
 const DEFAULT_QUIZ_DRAFT: FragranceProfileDraft = {
@@ -133,17 +142,30 @@ function ScentoraApp() {
     user,
     authReady,
     isAdmin,
+    isLocalSession,
     authError,
-    signingIn,
-    signInWithGoogle,
+    openAuthModal,
     signOutUser,
     clearAuthError,
   } = useAuth();
 
-  const [activeView, setActiveView] = useState<AppView>('home');
+  const isCloudUser = Boolean(user && !isLocalSession);
+
+  const [activeView, setActiveView] = useState<AppView>(() => {
+    if (typeof window !== 'undefined') {
+      if (window.location.pathname === '/admin' || window.location.hash === '#admin') {
+        return 'admin';
+      }
+    }
+    return 'home';
+  });
   const [profileInitialTab, setProfileInitialTab] = useState<ProfileTab>('profile');
   const [shopCollection, setShopCollection] = useState<CollectionId | 'all'>('all');
-  const [products, setProducts] = useState<StoreProduct[]>(DEFAULT_STORE_PRODUCTS);
+  const [products, setProducts] = useState<StoreProduct[]>(() =>
+    !isSupabaseConfigured
+      ? readLS<StoreProduct[]>(LS_KEYS.catalog, DEFAULT_STORE_PRODUCTS)
+      : DEFAULT_STORE_PRODUCTS
+  );
   const [reviews, setReviews] = useState<ReviewRecord[]>([]);
   const [selectedProduct, setSelectedProduct] = useState<StoreProduct | null>(null);
   const [bagOpen, setBagOpen] = useState(false);
@@ -170,13 +192,26 @@ function ScentoraApp() {
     readLS<RewardCoupon[]>(LS_KEYS.coupons, [])
   );
 
-  // Cloud user data
+  // Cloud / local user data
   const [profile, setProfile] = useState<UserProfileData | null>(null);
-  const [addresses, setAddresses] = useState<AddressRecord[]>([]);
-  const [reminders, setReminders] = useState<RestockReminderRecord[]>([]);
-  const [rewardEvents, setRewardEvents] = useState<RewardEventRecord[]>([]);
-  const [myOrders, setMyOrders] = useState<OrderRecord[]>([]);
-  const [subscriptions, setSubscriptions] = useState<SubscriptionRecord[]>([]);
+  const [addresses, setAddresses] = useState<AddressRecord[]>(() =>
+    readLS<AddressRecord[]>(LS_KEYS.addresses, [])
+  );
+  const [reminders, setReminders] = useState<RestockReminderRecord[]>(() =>
+    readLS<RestockReminderRecord[]>(LS_KEYS.reminders, [])
+  );
+  const [rewardEvents, setRewardEvents] = useState<RewardEventRecord[]>(() =>
+    readLS<RewardEventRecord[]>(LS_KEYS.rewards, [])
+  );
+  const [localPoints, setLocalPoints] = useState<number>(() =>
+    readLS<number>(LS_KEYS.points, 0)
+  );
+  const [myOrders, setMyOrders] = useState<OrderRecord[]>(() =>
+    readLS<OrderRecord[]>(LS_KEYS.orders, [])
+  );
+  const [subscriptions, setSubscriptions] = useState<SubscriptionRecord[]>(() =>
+    readLS<SubscriptionRecord[]>(LS_KEYS.subscriptions, [])
+  );
   const [aiConsentEnabled, setAiConsentEnabled] = useState<boolean>(() =>
     readLS<boolean>(LS_KEYS.aiConsent, true)
   );
@@ -202,17 +237,65 @@ function ScentoraApp() {
   useEffect(() => writeLS(LS_KEYS.aiConsent, aiConsentEnabled), [aiConsentEnabled]);
 
   useEffect(() => {
-    if (!user) {
+    if (!isCloudUser) {
       writeLS(LS_KEYS.wishlist, [...wishlistIds]);
       writeLS(LS_KEYS.wardrobe, wardrobe);
+      writeLS(LS_KEYS.orders, myOrders);
+      writeLS(LS_KEYS.addresses, addresses);
+      writeLS(LS_KEYS.points, localPoints);
+      writeLS(LS_KEYS.rewards, rewardEvents);
+      writeLS(LS_KEYS.reminders, reminders);
+      writeLS(LS_KEYS.subscriptions, subscriptions);
     }
-  }, [user, wishlistIds, wardrobe]);
+  }, [
+    isCloudUser,
+    wishlistIds,
+    wardrobe,
+    myOrders,
+    addresses,
+    localPoints,
+    rewardEvents,
+    reminders,
+    subscriptions,
+  ]);
+
+  const navigateView = useCallback((view: AppView) => {
+    setActiveView(view);
+    if (typeof window !== 'undefined') {
+      const targetPath = view === 'admin' ? '/admin' : '/';
+      if (window.location.pathname !== targetPath) {
+        window.history.pushState({ view }, '', targetPath);
+      }
+      window.scrollTo({ top: 0, behavior: 'auto' });
+    }
+  }, []);
+
+  useEffect(() => {
+    const onPopState = () => {
+      const isAdminPath =
+        window.location.pathname === '/admin' || window.location.hash === '#admin';
+      setActiveView(isAdminPath ? 'admin' : 'home');
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
+
+  useEffect(() => {
+    if (!isSupabaseConfigured) {
+      writeLS(LS_KEYS.catalog, products);
+    }
+  }, [products]);
 
   // Load public catalog & reviews on boot
   useEffect(() => {
     let active = true;
     void (async () => {
       try {
+        if (!isSupabaseConfigured) {
+          const loadedReviews = await listAllReviews();
+          if (active) setReviews(loadedReviews);
+          return;
+        }
         const [loadedProducts, loadedReviews] = await Promise.all([
           fetchProducts(),
           listAllReviews(),
@@ -233,13 +316,20 @@ function ScentoraApp() {
   // Load signed-in user private collections
   useEffect(() => {
     if (!authReady) return;
-    if (!user) {
-      setProfile(null);
-      setAddresses([]);
-      setReminders([]);
-      setRewardEvents([]);
-      setMyOrders([]);
-      setSubscriptions([]);
+    if (!user || isLocalSession) {
+      setProfile(
+        user && isLocalSession
+          ? {
+              uid: user.uid,
+              displayName: user.displayName ?? 'SCENTORA Guest',
+              pointsBalance: readLS<number>(LS_KEYS.points, 50),
+              quizCompleted: readLS<boolean>(LS_KEYS.quizDone, false),
+              orderEmailsEnabled: true,
+              restockAlertsEnabled: true,
+              aiConsentEnabled: readLS<boolean>(LS_KEYS.aiConsent, true),
+            }
+          : null
+      );
       setAdminOrders([]);
       setQuizEvents([]);
       setAiLogs([]);
@@ -316,11 +406,11 @@ function ScentoraApp() {
     return () => {
       active = false;
     };
-  }, [user, authReady]);
+  }, [user, authReady, isLocalSession]);
 
-  // Load admin data only when verified admin
+  // Load admin data only when verified cloud admin
   useEffect(() => {
-    if (!authReady || !user || !isAdmin) return;
+    if (!authReady || !isCloudUser || !isAdmin) return;
     let active = true;
     void (async () => {
       try {
@@ -384,7 +474,7 @@ function ScentoraApp() {
 
   const handleToggleAiConsent = async (next: boolean) => {
     setAiConsentEnabled(next);
-    if (user) {
+    if (isCloudUser && user) {
       await updateUserProfile(user.uid, { aiConsentEnabled: next });
       setProfile((prev) => (prev ? { ...prev, aiConsentEnabled: next } : prev));
     }
@@ -397,7 +487,7 @@ function ScentoraApp() {
     suggestedIds: string[],
     feedback?: 'helpful' | 'not_helpful'
   ) => {
-    if (!user || !aiConsentEnabled) return;
+    if (!isCloudUser || !user || !aiConsentEnabled) return;
     void logAiInteraction(user.uid, {
       mode,
       promptPreview,
@@ -411,17 +501,32 @@ function ScentoraApp() {
     plan: SubscriptionPlanTemplate,
     intervalDays: number
   ) => {
-    if (!user) return;
-    const saved = await upsertSubscription(user.uid, {
-      planId: plan.id,
-      planName: plan.name,
-      productId: plan.productId,
-      intervalDays,
-      price: plan.price,
-      status: 'active',
-      nextDeliveryDate: computeNextReminderISO(intervalDays),
-    });
-    setSubscriptions((prev) => [saved, ...prev.filter((s) => s.id !== saved.id)]);
+    const nextDeliveryDate = computeNextReminderISO(intervalDays);
+    if (isCloudUser && user) {
+      const saved = await upsertSubscription(user.uid, {
+        planId: plan.id,
+        planName: plan.name,
+        productId: plan.productId,
+        intervalDays,
+        price: plan.price,
+        status: 'active',
+        nextDeliveryDate,
+      });
+      setSubscriptions((prev) => [saved, ...prev.filter((s) => s.id !== saved.id)]);
+    } else {
+      const saved: SubscriptionRecord = {
+        id: `local_sub_${plan.id}`,
+        userId: user?.uid ?? 'guest',
+        planId: plan.id,
+        planName: plan.name,
+        productId: plan.productId,
+        intervalDays,
+        price: plan.price,
+        status: 'active',
+        nextDeliveryDate,
+      };
+      setSubscriptions((prev) => [saved, ...prev.filter((s) => s.id !== saved.id)]);
+    }
     showToast(`Saved ${plan.name} (${intervalDays} days)`);
   };
 
@@ -455,7 +560,7 @@ function ScentoraApp() {
       return next;
     });
 
-    if (user) {
+    if (isCloudUser && user) {
       if (exists) {
         await removeWishlistItem(user.uid, product.id);
         showToast('Removed from wishlist');
@@ -464,7 +569,7 @@ function ScentoraApp() {
         showToast(`Saved ${product.name} to wishlist`);
       }
     } else {
-      showToast(exists ? 'Removed from wishlist' : `Saved ${product.name} locally`);
+      showToast(exists ? 'Removed from wishlist' : `Saved ${product.name} to wishlist`);
     }
   };
 
@@ -473,7 +578,7 @@ function ScentoraApp() {
     setScentDraft(draft);
     setQuizCompleted(true);
 
-    if (user && profile) {
+    if (isCloudUser && user && profile) {
       const bonus = wasAlreadyDone ? 0 : 25;
       const nextPoints = profile.pointsBalance + bonus;
       await updateUserProfile(user.uid, {
@@ -513,7 +618,25 @@ function ScentoraApp() {
       });
       showToast(bonus > 0 ? 'Profile saved · +25 reward pts!' : 'Scent profile updated');
     } else {
-      showToast('Matches updated on this device');
+      if (!wasAlreadyDone) {
+        setLocalPoints((p) => p + 25);
+        setRewardEvents((prev) => [
+          {
+            id: `local_rew_${Date.now()}`,
+            userId: user?.uid ?? 'guest',
+            title: 'Completed Scent Finder Quiz',
+            delta: 25,
+            type: 'earn',
+            createdAtText: new Date().toLocaleDateString('en-IN', {
+              day: '2-digit',
+              month: 'short',
+              year: 'numeric',
+            }),
+          },
+          ...prev,
+        ]);
+      }
+      showToast(!wasAlreadyDone ? 'Matches updated · +25 reward pts!' : 'Matches updated on this device');
     }
   };
 
@@ -523,7 +646,7 @@ function ScentoraApp() {
       showToast(`${product.name} is already in your wardrobe`);
       return;
     }
-    if (user) {
+    if (isCloudUser && user) {
       const saved = await addWardrobeEntry(user.uid, {
         productId: product.id,
         productName: product.name,
@@ -536,7 +659,7 @@ function ScentoraApp() {
       setWardrobe((prev) => [
         {
           id: `local_${Date.now()}`,
-          userId: 'guest',
+          userId: user?.uid ?? 'guest',
           productId: product.id,
           productName: product.name,
           collectionId: product.collectionId,
@@ -550,21 +673,28 @@ function ScentoraApp() {
   };
 
   const handleSetReminder = async (product: StoreProduct, intervalDays: number) => {
-    if (!user) {
-      void signInWithGoogle();
-      return;
+    const nextReminderDate = computeNextReminderISO(intervalDays);
+    if (isCloudUser && user) {
+      const saved = await upsertReminder(user.uid, {
+        productId: product.id,
+        productName: product.name,
+        intervalDays,
+        enabled: true,
+        nextReminderDate,
+      });
+      setReminders((prev) => [saved, ...prev.filter((r) => r.id !== saved.id)]);
+    } else {
+      const saved: RestockReminderRecord = {
+        id: `local_rem_${product.id}`,
+        userId: user?.uid ?? 'guest',
+        productId: product.id,
+        productName: product.name,
+        intervalDays,
+        enabled: true,
+        nextReminderDate,
+      };
+      setReminders((prev) => [saved, ...prev.filter((r) => r.id !== saved.id)]);
     }
-    const saved = await upsertReminder(user.uid, {
-      productId: product.id,
-      productName: product.name,
-      intervalDays,
-      enabled: true,
-      nextReminderDate: computeNextReminderISO(intervalDays),
-    });
-    setReminders((prev) => {
-      const others = prev.filter((r) => r.id !== saved.id);
-      return [saved, ...others];
-    });
     showToast(`Restock reminder set (${intervalDays} days)`);
   };
 
@@ -575,7 +705,10 @@ function ScentoraApp() {
     comment: string;
     verifiedPurchase: boolean;
   }) => {
-    if (!user) return;
+    if (!isCloudUser || !user) {
+      openAuthModal('Sign in to post a verified product review.');
+      return;
+    }
     const saved = await createReview(user.uid, {
       authorName: user.displayName || 'SCENTORA Customer',
       ...input,
@@ -584,24 +717,45 @@ function ScentoraApp() {
   };
 
   const handleRedeemReward = async (option: RewardOption) => {
-    if (!user || !profile || profile.pointsBalance < option.pointsCost) return;
+    const activeBalance = isCloudUser ? (profile?.pointsBalance ?? 0) : localPoints;
+    if (activeBalance < option.pointsCost) return;
     const code = generateCouponCode(option.codePrefix);
-    const nextBalance = profile.pointsBalance - option.pointsCost;
+    const nextBalance = activeBalance - option.pointsCost;
 
-    await updateUserProfile(user.uid, { pointsBalance: nextBalance });
-    await logRewardEvent(user.uid, {
-      title: `Redeemed: ${option.title}`,
-      delta: -option.pointsCost,
-      type: 'redeem',
-      code,
-    });
+    if (isCloudUser && user && profile) {
+      await updateUserProfile(user.uid, { pointsBalance: nextBalance });
+      await logRewardEvent(user.uid, {
+        title: `Redeemed: ${option.title}`,
+        delta: -option.pointsCost,
+        type: 'redeem',
+        code,
+      });
+      setProfile((prev) => (prev ? { ...prev, pointsBalance: nextBalance } : prev));
+      setRewardEvents(await listRewardEvents(user.uid));
+    } else {
+      setLocalPoints(nextBalance);
+      setRewardEvents((prev) => [
+        {
+          id: `local_rew_${Date.now()}`,
+          userId: user?.uid ?? 'guest',
+          title: `Redeemed: ${option.title}`,
+          delta: -option.pointsCost,
+          type: 'redeem',
+          code,
+          createdAtText: new Date().toLocaleDateString('en-IN', {
+            day: '2-digit',
+            month: 'short',
+            year: 'numeric',
+          }),
+        },
+        ...prev,
+      ]);
+    }
 
-    setProfile((prev) => (prev ? { ...prev, pointsBalance: nextBalance } : prev));
     setOwnedCoupons((prev) => [
       { code, title: option.title, discountAmount: option.discountAmount },
       ...prev,
     ]);
-    setRewardEvents(await listRewardEvents(user.uid));
     showToast(`Code ready: ${code}`);
   };
 
@@ -616,52 +770,100 @@ function ScentoraApp() {
     discount: number;
     rewardCode?: string;
   }): Promise<OrderRecord> => {
-    if (!user) throw new Error('Sign in required');
     const orderReference = `SC-${Math.floor(100000 + Math.random() * 900000)}`;
-    const order = await createOrder(user.uid, {
-      orderReference,
-      customerName: input.customerName,
-      customerEmail: input.customerEmail,
-      customerPhone: input.customerPhone,
-      shippingAddress: input.shippingAddress,
-      city: input.city,
-      pincode: input.pincode,
-      items: bag.map((item) => ({
-        productId: item.formatId,
-        name: item.formatName,
-        collectionId: item.collectionId,
-        sizeLabel: item.sizeLabel,
-        unitPrice: item.unitPrice,
-        quantity: item.quantity,
-        image: item.image,
-      })),
-      subtotal: input.subtotal,
-      discount: input.discount,
-      total: Math.max(0, input.subtotal - input.discount),
-      rewardCode: input.rewardCode,
-      emailNotificationQueued: profile?.orderEmailsEnabled ?? true,
-    });
+    const lineItems = bag.map((item) => ({
+      productId: item.formatId,
+      name: item.formatName,
+      collectionId: item.collectionId,
+      sizeLabel: item.sizeLabel,
+      unitPrice: item.unitPrice,
+      quantity: item.quantity,
+      image: item.image,
+    }));
+    const total = Math.max(0, input.subtotal - input.discount);
+    const earned = calculateEarnedPoints(input.subtotal);
+
+    let order: OrderRecord;
+
+    if (isCloudUser && user) {
+      order = await createOrder(user.uid, {
+        orderReference,
+        customerName: input.customerName,
+        customerEmail: input.customerEmail,
+        customerPhone: input.customerPhone,
+        shippingAddress: input.shippingAddress,
+        city: input.city,
+        pincode: input.pincode,
+        items: lineItems,
+        subtotal: input.subtotal,
+        discount: input.discount,
+        total,
+        rewardCode: input.rewardCode,
+        emailNotificationQueued: profile?.orderEmailsEnabled ?? true,
+      });
+
+      if (earned > 0 && profile) {
+        try {
+          const nextBalance = profile.pointsBalance + earned;
+          await updateUserProfile(user.uid, { pointsBalance: nextBalance });
+          await logRewardEvent(user.uid, {
+            title: `Order ${orderReference}`,
+            delta: earned,
+            type: 'earn',
+          });
+          setProfile((prev) => (prev ? { ...prev, pointsBalance: nextBalance } : prev));
+          setRewardEvents(await listRewardEvents(user.uid));
+        } catch {
+          // Order already saved; do not block confirmation screen
+        }
+      }
+    } else {
+      order = {
+        id: `local_ord_${Date.now()}`,
+        userId: user?.uid ?? 'guest',
+        orderReference,
+        customerName: input.customerName,
+        customerEmail: input.customerEmail,
+        customerPhone: input.customerPhone,
+        shippingAddress: input.shippingAddress,
+        city: input.city,
+        pincode: input.pincode,
+        items: lineItems,
+        subtotal: input.subtotal,
+        discount: input.discount,
+        total,
+        rewardCode: input.rewardCode,
+        status: 'confirmed',
+        emailNotificationQueued: false,
+        createdAtText: new Date().toLocaleDateString('en-IN', {
+          day: '2-digit',
+          month: 'short',
+          year: 'numeric',
+        }),
+      };
+
+      if (earned > 0) {
+        setLocalPoints((prev) => prev + earned);
+        setRewardEvents((prev) => [
+          {
+            id: `local_rew_${Date.now()}`,
+            userId: user?.uid ?? 'guest',
+            title: `Order ${orderReference}`,
+            delta: earned,
+            type: 'earn',
+            createdAtText: order.createdAtText,
+          },
+          ...prev,
+        ]);
+      }
+    }
 
     setMyOrders((prev) => [order, ...prev]);
-    if (isAdmin) {
+    if (isAdmin && isCloudUser) {
       setAdminOrders((prev) => [order, ...prev]);
     }
     setBag([]);
-
-    // Award loyalty points safely capped within Firestore rules
-    const earned = calculateEarnedPoints(input.subtotal);
-    if (earned > 0 && profile) {
-      const nextBalance = profile.pointsBalance + earned;
-      await updateUserProfile(user.uid, { pointsBalance: nextBalance });
-      await logRewardEvent(user.uid, {
-        title: `Order ${orderReference}`,
-        delta: earned,
-        type: 'earn',
-      });
-      setProfile((prev) => (prev ? { ...prev, pointsBalance: nextBalance } : prev));
-      setRewardEvents(await listRewardEvents(user.uid));
-    }
-
+    setToast(null);
     return order;
   };
 
@@ -698,21 +900,94 @@ function ScentoraApp() {
     ? myOrders.some((o) => o.items.some((i) => i.productId === selectedProduct.id))
     : false;
 
+  // Dedicated standalone Admin Dashboard shell (separate from storefront Header/Footer/MobileNav)
+  if (activeView === 'admin') {
+    return (
+      <>
+        <AdminDashboard
+          isSignedIn={Boolean(user)}
+          isAdmin={isAdmin}
+          userEmail={user?.email}
+          products={products}
+          orders={isSupabaseConfigured ? adminOrders : myOrders}
+          quizEvents={quizEvents}
+          aiLogs={aiLogs}
+          onSignIn={() => openAuthModal('Sign in with your verified admin account.')}
+          onExitAdmin={() => navigateView('home')}
+          onSeedCatalog={async () => {
+            if (isSupabaseConfigured && isCloudUser) {
+              const count = await seedDefaultProductsAdmin();
+              setProducts(await fetchProducts());
+              return count;
+            }
+            setProducts(DEFAULT_STORE_PRODUCTS);
+            return DEFAULT_STORE_PRODUCTS.length;
+          }}
+          onSaveProduct={async (product) => {
+            if (isSupabaseConfigured && isCloudUser) {
+              await saveProductAdmin(product);
+              setProducts(await fetchProducts());
+            } else {
+              setProducts((prev) => [product, ...prev.filter((p) => p.id !== product.id)]);
+            }
+          }}
+          onUpdateProductField={async (id, patch) => {
+            if (isSupabaseConfigured && isCloudUser) {
+              await updateProductFieldAdmin(id, patch);
+            }
+            setProducts((prev) =>
+              prev.map((p) => (p.id === id ? { ...p, ...patch } : p))
+            );
+          }}
+          onDeleteProduct={async (id) => {
+            if (!isSupabaseConfigured) {
+              setProducts((prev) => prev.filter((p) => p.id !== id));
+            }
+          }}
+          onUpdateOrderStatus={async (orderId, status: OrderStatus) => {
+            if (isSupabaseConfigured && isCloudUser) {
+              await updateOrderStatusAdmin(orderId, status);
+              setAdminOrders((prev) =>
+                prev.map((o) => (o.id === orderId ? { ...o, status } : o))
+              );
+            } else {
+              setMyOrders((prev) =>
+                prev.map((o) => (o.id === orderId ? { ...o, status } : o))
+              );
+            }
+          }}
+          onUpdateAiLogReview={async (logId, status: AiReviewStatus) => {
+            if (isSupabaseConfigured && isCloudUser) {
+              await updateAiLogReviewAdmin(logId, status);
+            }
+            setAiLogs((prev) =>
+              prev.map((l) => (l.id === logId ? { ...l, reviewStatus: status } : l))
+            );
+          }}
+        />
+        <SignInModal />
+      </>
+    );
+  }
+
   return (
     <div className="min-h-screen bg-ivory text-charcoal flex flex-col pb-20 md:pb-0">
       <Header
         activeView={activeView}
         onNavigate={(view) => {
           if (view === 'profile') setProfileInitialTab('profile');
-          setActiveView(view);
+          navigateView(view);
         }}
         onOpenWishlist={() => {
           setProfileInitialTab('wishlist');
-          setActiveView('profile');
+          navigateView('profile');
         }}
         bagCount={bagTotals.itemCount}
         wishlistCount={wishlistIds.size}
-        onOpenBag={() => setBagOpen(true)}
+        onOpenBag={() => {
+          setToast(null);
+          setBagOpen(true);
+        }}
         user={user}
         isAdmin={isAdmin}
       />
@@ -781,29 +1056,35 @@ function ScentoraApp() {
             profileContext={aiProfileContext}
             insights={customerInsights}
             subscriptions={subscriptions}
-            onSignIn={() => void signInWithGoogle()}
+            onSignIn={() => openAuthModal('Sign in to save AI fragrance insights & schedules.')}
             onToggleAiConsent={handleToggleAiConsent}
             onSelectProduct={handleSelectProduct}
             onQuickAdd={handleQuickAdd}
             onLogAi={handleLogAi}
             onStartSubscription={handleStartSubscription}
             onToggleSubscription={async (sub) => {
-              if (!user) return;
               const nextStatus = sub.status === 'active' ? 'paused' : 'active';
-              const saved = await upsertSubscription(user.uid, {
-                planId: sub.planId,
-                planName: sub.planName,
-                productId: sub.productId,
-                intervalDays: sub.intervalDays,
-                price: sub.price,
-                status: nextStatus,
-                nextDeliveryDate: sub.nextDeliveryDate,
-              });
-              setSubscriptions((prev) => prev.map((s) => (s.id === saved.id ? saved : s)));
+              if (isCloudUser && user) {
+                const saved = await upsertSubscription(user.uid, {
+                  planId: sub.planId,
+                  planName: sub.planName,
+                  productId: sub.productId,
+                  intervalDays: sub.intervalDays,
+                  price: sub.price,
+                  status: nextStatus,
+                  nextDeliveryDate: sub.nextDeliveryDate,
+                });
+                setSubscriptions((prev) => prev.map((s) => (s.id === saved.id ? saved : s)));
+              } else {
+                setSubscriptions((prev) =>
+                  prev.map((s) => (s.id === sub.id ? { ...s, status: nextStatus } : s))
+                );
+              }
             }}
             onRemoveSubscription={async (id) => {
-              if (!user) return;
-              await removeSubscription(user.uid, id);
+              if (isCloudUser && user) {
+                await removeSubscription(user.uid, id);
+              }
               setSubscriptions((prev) => prev.filter((s) => s.id !== id));
               showToast('Schedule removed');
             }}
@@ -817,57 +1098,82 @@ function ScentoraApp() {
             addresses={addresses}
             subscriptions={subscriptions}
             dominantCollection={customerInsights.dominantCollection}
-            onSignIn={() => void signInWithGoogle()}
+            onSignIn={() => openAuthModal('Sign in to manage recurring Replenish deliveries.')}
             onSaveSubscription={async (input) => {
-              if (!user) return;
-              const saved = await upsertSubscription(user.uid, {
-                planId: input.planId,
-                planName: input.planName,
-                productId: input.productId,
-                intervalDays: input.intervalDays,
-                price: input.price,
-                status: 'active',
-                nextDeliveryDate: input.nextDeliveryDate,
-              });
-              setSubscriptions((prev) => [saved, ...prev.filter((s) => s.id !== saved.id)]);
+              if (isCloudUser && user) {
+                const saved = await upsertSubscription(user.uid, {
+                  planId: input.planId,
+                  planName: input.planName,
+                  productId: input.productId,
+                  intervalDays: input.intervalDays,
+                  price: input.price,
+                  status: 'active',
+                  nextDeliveryDate: input.nextDeliveryDate,
+                });
+                setSubscriptions((prev) => [saved, ...prev.filter((s) => s.id !== saved.id)]);
+              } else {
+                const saved: SubscriptionRecord = {
+                  id: `local_sub_${input.planId}`,
+                  userId: user?.uid ?? 'guest',
+                  planId: input.planId,
+                  planName: input.planName,
+                  productId: input.productId,
+                  intervalDays: input.intervalDays,
+                  price: input.price,
+                  status: 'active',
+                  nextDeliveryDate: input.nextDeliveryDate,
+                };
+                setSubscriptions((prev) => [saved, ...prev.filter((s) => s.id !== saved.id)]);
+              }
               showToast(`Saved ${input.planName}`);
             }}
             onToggleSubscription={async (sub) => {
-              if (!user) return;
               const nextStatus = sub.status === 'active' ? 'paused' : 'active';
-              const saved = await upsertSubscription(user.uid, {
-                planId: sub.planId,
-                planName: sub.planName,
-                productId: sub.productId,
-                intervalDays: sub.intervalDays,
-                price: sub.price,
-                status: nextStatus,
-                nextDeliveryDate: sub.nextDeliveryDate,
-              });
-              setSubscriptions((prev) => prev.map((s) => (s.id === saved.id ? saved : s)));
+              if (isCloudUser && user) {
+                const saved = await upsertSubscription(user.uid, {
+                  planId: sub.planId,
+                  planName: sub.planName,
+                  productId: sub.productId,
+                  intervalDays: sub.intervalDays,
+                  price: sub.price,
+                  status: nextStatus,
+                  nextDeliveryDate: sub.nextDeliveryDate,
+                });
+                setSubscriptions((prev) => prev.map((s) => (s.id === saved.id ? saved : s)));
+              } else {
+                setSubscriptions((prev) =>
+                  prev.map((s) => (s.id === sub.id ? { ...s, status: nextStatus } : s))
+                );
+              }
               showToast(nextStatus === 'paused' ? 'Replenish paused' : 'Replenish resumed');
             }}
             onSkipSubscription={async (sub) => {
-              if (!user) return;
               const base = new Date(`${sub.nextDeliveryDate}T00:00:00.000Z`);
               const nextDate = Number.isNaN(base.getTime())
                 ? computeNextReminderISO(sub.intervalDays)
                 : computeNextReminderISO(sub.intervalDays, base);
-              const saved = await upsertSubscription(user.uid, {
-                planId: sub.planId,
-                planName: sub.planName,
-                productId: sub.productId,
-                intervalDays: sub.intervalDays,
-                price: sub.price,
-                status: sub.status,
-                nextDeliveryDate: nextDate,
-              });
-              setSubscriptions((prev) => prev.map((s) => (s.id === saved.id ? saved : s)));
+              if (isCloudUser && user) {
+                const saved = await upsertSubscription(user.uid, {
+                  planId: sub.planId,
+                  planName: sub.planName,
+                  productId: sub.productId,
+                  intervalDays: sub.intervalDays,
+                  price: sub.price,
+                  status: sub.status,
+                  nextDeliveryDate: nextDate,
+                });
+                setSubscriptions((prev) => prev.map((s) => (s.id === saved.id ? saved : s)));
+              } else {
+                setSubscriptions((prev) =>
+                  prev.map((s) => (s.id === sub.id ? { ...s, nextDeliveryDate: nextDate } : s))
+                );
+              }
               showToast(`Skipped — next delivery ${nextDate}`);
             }}
             onRemoveSubscription={async (id) => {
-              if (!user) return;
-              await removeSubscription(user.uid, id);
+              if (isCloudUser && user) {
+                await removeSubscription(user.uid, id);
+              }
               setSubscriptions((prev) => prev.filter((s) => s.id !== id));
               showToast('Replenish schedule cancelled');
             }}
@@ -882,7 +1188,19 @@ function ScentoraApp() {
             userEmail={user?.email}
             userName={user?.displayName}
             userPhoto={user?.photoURL}
-            profile={profile}
+            profile={
+              isCloudUser
+                ? profile
+                : {
+                    uid: user?.uid ?? 'guest',
+                    displayName: user?.displayName ?? 'SCENTORA Guest',
+                    pointsBalance: localPoints,
+                    quizCompleted,
+                    orderEmailsEnabled: true,
+                    restockAlertsEnabled: true,
+                    aiConsentEnabled,
+                  }
+            }
             scentDraft={scentDraft}
             products={products}
             addresses={addresses}
@@ -891,37 +1209,47 @@ function ScentoraApp() {
             orders={myOrders}
             reminders={reminders}
             aiConsentEnabled={aiConsentEnabled}
-            onSignIn={() => void signInWithGoogle()}
+            onSignIn={() => openAuthModal('Sign in to your SCENTORA account.')}
             onSignOut={() => void signOutUser()}
-            onNavigate={setActiveView}
+            onNavigate={navigateView}
             onUpdateNotifications={async (patch) => {
               if (typeof patch.aiConsentEnabled === 'boolean') {
                 setAiConsentEnabled(patch.aiConsentEnabled);
               }
-              if (!user) return;
-              await updateUserProfile(user.uid, patch);
-              setProfile((prev) => (prev ? { ...prev, ...patch } : prev));
+              if (isCloudUser && user) {
+                await updateUserProfile(user.uid, patch);
+                setProfile((prev) => (prev ? { ...prev, ...patch } : prev));
+              }
               showToast('Preferences updated');
             }}
             onAddAddress={async (addr) => {
-              if (!user) return;
-              const saved = await addAddress(user.uid, addr);
-              setAddresses((prev) => [...prev, saved]);
+              if (isCloudUser && user) {
+                const saved = await addAddress(user.uid, addr);
+                setAddresses((prev) => [...prev, saved]);
+              } else {
+                const saved: AddressRecord = {
+                  id: `local_addr_${Date.now()}`,
+                  userId: user?.uid ?? 'guest',
+                  ...addr,
+                };
+                setAddresses((prev) => [...prev, saved]);
+              }
               showToast('Address saved');
             }}
             onRemoveAddress={async (id) => {
-              if (!user) return;
-              await removeAddress(user.uid, id);
+              if (isCloudUser && user && !id.startsWith('local_')) {
+                await removeAddress(user.uid, id);
+              }
               setAddresses((prev) => prev.filter((a) => a.id !== id));
             }}
             onToggleWishlist={(p) => void handleToggleWishlist(p)}
             onAddWardrobe={async (entry) => {
-              if (user) {
+              if (isCloudUser && user) {
                 const saved = await addWardrobeEntry(user.uid, entry);
                 setWardrobe((prev) => [saved, ...prev]);
               } else {
                 setWardrobe((prev) => [
-                  { id: `local_${Date.now()}`, userId: 'guest', ...entry },
+                  { id: `local_${Date.now()}`, userId: user?.uid ?? 'guest', ...entry },
                   ...prev,
                 ]);
               }
@@ -931,32 +1259,38 @@ function ScentoraApp() {
               setWardrobe((prev) =>
                 prev.map((w) => (w.id === id ? { ...w, ...patch } : w))
               );
-              if (user && !id.startsWith('local_')) {
+              if (isCloudUser && user && !id.startsWith('local_')) {
                 await updateWardrobeEntry(user.uid, id, patch);
               }
             }}
             onRemoveWardrobe={async (id) => {
               setWardrobe((prev) => prev.filter((w) => w.id !== id));
-              if (user && !id.startsWith('local_')) {
+              if (isCloudUser && user && !id.startsWith('local_')) {
                 await removeWardrobeEntry(user.uid, id);
               }
             }}
             onQuickAdd={handleQuickAdd}
             onReorder={handleReorder}
             onToggleReminder={async (rem) => {
-              if (!user) return;
-              const saved = await upsertReminder(user.uid, {
-                productId: rem.productId,
-                productName: rem.productName,
-                intervalDays: rem.intervalDays,
-                enabled: !rem.enabled,
-                nextReminderDate: rem.nextReminderDate,
-              });
-              setReminders((prev) => prev.map((r) => (r.id === saved.id ? saved : r)));
+              if (isCloudUser && user && !rem.id.startsWith('local_')) {
+                const saved = await upsertReminder(user.uid, {
+                  productId: rem.productId,
+                  productName: rem.productName,
+                  intervalDays: rem.intervalDays,
+                  enabled: !rem.enabled,
+                  nextReminderDate: rem.nextReminderDate,
+                });
+                setReminders((prev) => prev.map((r) => (r.id === saved.id ? saved : r)));
+              } else {
+                setReminders((prev) =>
+                  prev.map((r) => (r.id === rem.id ? { ...r, enabled: !r.enabled } : r))
+                );
+              }
             }}
             onRemoveReminder={async (id) => {
-              if (!user) return;
-              await removeReminder(user.uid, id);
+              if (isCloudUser && user && !id.startsWith('local_')) {
+                await removeReminder(user.uid, id);
+              }
               setReminders((prev) => prev.filter((r) => r.id !== id));
             }}
           />
@@ -965,51 +1299,11 @@ function ScentoraApp() {
         {activeView === 'rewards' && (
           <RewardsView
             isSignedIn={Boolean(user)}
-            pointsBalance={profile?.pointsBalance ?? 0}
+            pointsBalance={isCloudUser ? (profile?.pointsBalance ?? 0) : localPoints}
             rewardEvents={rewardEvents}
             ownedCoupons={ownedCoupons}
-            onSignIn={() => void signInWithGoogle()}
+            onSignIn={() => openAuthModal('Sign in to track & redeem SCENTORA points.')}
             onRedeem={handleRedeemReward}
-          />
-        )}
-
-        {activeView === 'admin' && (
-          <AdminView
-            isSignedIn={Boolean(user)}
-            isAdmin={isAdmin}
-            userEmail={user?.email}
-            products={products}
-            orders={adminOrders}
-            quizEvents={quizEvents}
-            aiLogs={aiLogs}
-            onSignIn={() => void signInWithGoogle()}
-            onSeedCatalog={async () => {
-              const count = await seedDefaultProductsAdmin();
-              setProducts(await fetchProducts());
-              return count;
-            }}
-            onSaveProduct={async (product) => {
-              await saveProductAdmin(product);
-              setProducts(await fetchProducts());
-            }}
-            onUpdateProductField={async (id, patch) => {
-              await updateProductFieldAdmin(id, patch);
-              setProducts((prev) =>
-                prev.map((p) => (p.id === id ? { ...p, ...patch } : p))
-              );
-            }}
-            onUpdateOrderStatus={async (orderId, status: OrderStatus) => {
-              await updateOrderStatusAdmin(orderId, status);
-              setAdminOrders((prev) =>
-                prev.map((o) => (o.id === orderId ? { ...o, status } : o))
-              );
-            }}
-            onUpdateAiLogReview={async (logId, status: AiReviewStatus) => {
-              await updateAiLogReviewAdmin(logId, status);
-              setAiLogs((prev) =>
-                prev.map((l) => (l.id === logId ? { ...l, reviewStatus: status } : l))
-              );
-            }}
           />
         )}
       </main>
@@ -1039,9 +1333,6 @@ function ScentoraApp() {
             <button type="button" onClick={() => setActiveView('rewards')} className="hover:text-forest">
               Rewards
             </button>
-            <button type="button" onClick={() => setActiveView('admin')} className="hover:text-forest">
-              Admin
-            </button>
           </div>
         </div>
       </footer>
@@ -1064,7 +1355,7 @@ function ScentoraApp() {
         onAddToWardrobe={(p) => void handleAddToWardrobeFromProduct(p)}
         onSetReminder={(p, days) => void handleSetReminder(p, days)}
         onSubmitReview={handleSubmitReview}
-        onRequireSignIn={() => void signInWithGoogle()}
+        onRequireSignIn={() => openAuthModal('Sign in to post a verified review.')}
       />
 
       <BagDrawer
@@ -1083,20 +1374,33 @@ function ScentoraApp() {
           const gift = products.find((p) => p.id === 'luxury-gift-duo');
           if (gift) handleQuickAdd(gift);
         }}
-        onSaveAddress={
-          user
-            ? async (addr) => {
-                const saved = await addAddress(user.uid, addr);
-                setAddresses((prev) => [...prev, saved]);
-              }
-            : undefined
-        }
-        onSignIn={() => void signInWithGoogle()}
+        onSaveAddress={async (addr) => {
+          const duplicate = addresses.some(
+            (a) =>
+              a.line1.trim().toLowerCase() === addr.line1.trim().toLowerCase() &&
+              a.pincode.trim() === addr.pincode.trim()
+          );
+          if (duplicate) return;
+          if (isCloudUser && user) {
+            const saved = await addAddress(user.uid, addr);
+            setAddresses((prev) => [...prev, saved]);
+          } else {
+            const saved: AddressRecord = {
+              id: `local_addr_${Date.now()}`,
+              userId: user?.uid ?? 'guest',
+              ...addr,
+            };
+            setAddresses((prev) => [...prev, saved]);
+          }
+        }}
+        onSignIn={() => openAuthModal('Sign in to sync your order & saved addresses.')}
         onPlaceOrder={handlePlaceOrder}
       />
 
+      <SignInModal />
+
       {toast && (
-        <div className="fixed top-16 left-1/2 -translate-x-1/2 md:left-auto md:translate-x-0 md:top-20 md:right-6 z-50 rounded-full bg-forest px-4 py-2 text-[12px] font-medium text-white shadow-sm whitespace-nowrap">
+        <div className="fixed top-16 left-1/2 -translate-x-1/2 md:left-auto md:translate-x-0 md:top-20 md:right-6 z-[80] rounded-full bg-forest px-4 py-2 text-[12px] font-medium text-white shadow-sm whitespace-nowrap">
           {toast}
         </div>
       )}

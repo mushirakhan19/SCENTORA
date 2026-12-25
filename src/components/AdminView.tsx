@@ -102,7 +102,7 @@ export function AdminView({
               onClick={onSignIn}
               className="rounded-xl bg-forest px-5 py-2.5 text-[14px] font-medium text-white hover:bg-forest-hover"
             >
-              Sign in with Google
+              Sign In
             </button>
           )}
         </div>
